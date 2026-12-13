@@ -1,0 +1,9 @@
+# AI Mail Butler — Vue frontend
+
+- **Code navigation:** Start with Graphify from the repo root. Refresh the local index when source changes with `graphify extract . --code-only` and `graphify cluster-only . --no-label`. Query a focused symbol with `graphify query "<symbol>" --depth 1 --budget 1200`, then verify the matches in source. Use direct file search if the graph is empty, unavailable, or misses the relevant files.
+- **Vue:** Before implementing or reviewing Vue code, read [Vue Best Practices](.agents/skills/vue-best-practices/SKILL.md) and the task-relevant references it calls for. Default to Vue 3, TypeScript, and Composition API with `<script setup>`.
+- **MVC-style boundaries:** Put route-level views in `src/views/` and URL state in Vue Router (`src/router/`). Use feature composables for controller logic when it needs separating from the view. Keep component-local state local, shared client state in Pinia, and remote data in TanStack Vue Query. Use query and mutation composables for server requests; don't mirror the query cache in Pinia.
+- **UI:** Use the **shadcn-vue MCP** to look up registry components and examples before building a primitive. Reuse installed components first; check this repo’s `components.json` before adding anything. Run the MCP audit checklist after adding or generating UI components.
+- **Theming:** Every screen, including dashboard previews, must support both light and dark mode. Use the shared Light / Dark / System preference and semantic theme tokens. Verify UI changes in both modes; a single-theme reference is not a reason to lock a route to that theme.
+
+Graphify is local: use `.venv/Scripts/graphify.exe` on Windows or `.venv/bin/graphify` on macOS/Linux in place of `graphify` above. If missing, create `.venv` with `python -m venv .venv` and install `graphifyy` with that environment’s `python -m pip install graphifyy`. Keep the environment and `graphify-out/` out of Git.

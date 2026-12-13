@@ -1,0 +1,10 @@
+# Local Graphify environment and generated index
+.venv/
+graphify-out/
+
+# Frontend dependencies and build output
+node_modules/
+dist/
+*.tsbuildinfo
+.env.local
+.env.*.local

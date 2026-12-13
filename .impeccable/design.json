@@ -1,0 +1,8 @@
+{
+  "colors": {
+    "hero": "var(--background)",
+    "console": "var(--card)",
+    "ink": "var(--foreground)",
+    "action": "var(--primary)"
+  }
+}

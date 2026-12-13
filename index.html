@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="strict-origin" />
+    <meta name="description" content="Preview AI Mail Butler: one conversation to triage, search, and draft replies across Gmail accounts." />
+    <title>AI Mail Butler</title>
+    <script>
+      // Match VueUse before CSS or application modules can paint.
+      (() => {
+        let preference = 'auto'
+        try { preference = localStorage.getItem('vueuse-color-scheme') || 'auto' } catch {}
+        const dark = preference === 'dark' || (preference !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.classList.toggle('dark', dark)
+        document.documentElement.classList.toggle('light', !dark)
+      })()
+    </script>
+    <style>
+      html { color-scheme: light; background: #fff; --boot-background: #fff; --boot-muted: #f3f3f3; }
+      html.dark { color-scheme: dark; background: #161616; --boot-background: #161616; --boot-muted: #303030; }
+      body { margin: 0; }
+      .boot-skeleton { min-height: 100dvh; padding: 24px; box-sizing: border-box; background: var(--boot-background); }
+      .boot-skeleton div { border-radius: 8px; background: var(--boot-muted); }
+      .boot-skeleton .boot-header { height: 48px; margin-bottom: 64px; }
+      .boot-skeleton .boot-title { height: 120px; width: 65%; max-width: 640px; margin-bottom: 24px; }
+      .boot-skeleton .boot-line { height: 20px; width: 85%; max-width: 720px; margin-bottom: 16px; }
+
+    </style>
+  </head>
+  <body>
+    <div id="app"><div class="boot-skeleton" role="status" aria-label="Preparing application" aria-busy="true"><div class="boot-header"></div><div class="boot-title"></div><div class="boot-line"></div><div class="boot-line"></div></div></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
