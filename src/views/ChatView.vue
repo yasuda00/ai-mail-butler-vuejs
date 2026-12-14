@@ -30,7 +30,7 @@ const ChatDecisionCard = defineAsyncComponent({
   delay: 0, timeout: 30000, suspensible: false,
 })
 const chat = useChatContext()
-const { threadId, draft, status, error, requiresNewChat, needsAiKey, pending, messages, history, activity, downloads, outcome, busy, blocked, deleting } = chat
+const { threadId, draft, status, error, requiresNewChat, needsAiKey, emailState, pending, messages, history, activity, downloads, outcome, busy, blocked, deleting } = chat
 const modelReady = shallowRef(false)
 
 const historyError = computed(() => history.error.value instanceof Error ? history.error.value.message : 'Conversation could not be loaded. Refresh or start a new chat.')
@@ -92,6 +92,14 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
         </MessageScroller>
       </MessageScrollerProvider>
       <div class="mx-auto mt-auto w-full max-w-3xl px-4 pb-4 sm:px-6">
+        <p role="status" aria-live="polite" class="text-sm text-muted-foreground">
+          <template v-if="emailState === 'disconnected'">Gmail disconnected. Saved messages remain available. Reconnect Gmail to use email features.
+            <Button as-child variant="link" size="sm" class="px-0"><RouterLink :to="{ name: 'settings-gmail' }">Reconnect Gmail</RouterLink></Button>
+          </template>
+          <template v-else-if="emailState === 'access-required'">Saved messages remain readable. Enable email access to continue this conversation with AI.
+            <Button as-child variant="link" size="sm" class="px-0"><RouterLink :to="{ name: 'settings-gmail' }">Gmail settings</RouterLink></Button>
+          </template>
+        </p>
         <p id="chat-key-status" role="status" aria-live="polite" class="text-sm text-muted-foreground">
           <template v-if="needsAiKey">Chat paused. Add or replace your OpenRouter key to continue. History stays readable.
             <Button as-child variant="link" size="sm" class="px-0"><RouterLink :to="{ name: 'settings-openrouter' }">Open key settings</RouterLink></Button>

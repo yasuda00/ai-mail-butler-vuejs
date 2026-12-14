@@ -36,6 +36,7 @@ export function useMailButlerChat() {
     enabled: false,
   }))
   const needsAiKey = computed(() => aiStatus.data.value?.configured === false)
+  const emailState = computed(() => history.data.value?.pages[0]?.emailState ?? null)
   const threads = useInfiniteQuery(() => ({
     queryKey: ['chat', 'threads', scope.value], initialPageParam: 0,
     queryFn: ({ pageParam, signal }) => getChatThreads(pageParam, signal),
@@ -53,7 +54,7 @@ export function useMailButlerChat() {
   const list = computed(() => threads.data.value?.pages.flatMap(page => page.threads) ?? [])
   const busy = computed(() => status.value === 'streaming')
   const canDelete = computed(() => Boolean(session.value && threadId.value && !fresh.value && !busy.value && !deleting.value))
-  const blocked = computed(() => !session.value || needsAiKey.value || busy.value || deleting.value || deleteUncertain.value || requiresNewChat.value || Boolean(pending.value) ||
+  const blocked = computed(() => !session.value || needsAiKey.value || emailState.value === 'access-required' || busy.value || deleting.value || deleteUncertain.value || requiresNewChat.value || Boolean(pending.value) ||
     (!fresh.value && Boolean(threadId.value) && !local.value && (history.isPending.value || history.isError.value || history.hasNextPage.value || history.isFetching.value)))
 
   function reset() {
@@ -250,5 +251,5 @@ export function useMailButlerChat() {
   async function newChat() {
     await router.push({ name: 'chat-thread', params: { threadId: crypto.randomUUID() }, query: { new: '1' } })
   }
-  return { threadId, draft, status, error, requiresNewChat, needsAiKey, pending, messages, list, threads, history, activity, downloads, outcome, busy, blocked, canDelete, deleting, deleteError, deleteChat, send, decide, refresh, newChat, stop: () => controller?.abort() }
+  return { threadId, draft, status, error, requiresNewChat, needsAiKey, emailState, pending, messages, list, threads, history, activity, downloads, outcome, busy, blocked, canDelete, deleting, deleteError, deleteChat, send, decide, refresh, newChat, stop: () => controller?.abort() }
 }

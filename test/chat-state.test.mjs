@@ -296,6 +296,24 @@ for (const terminal of ['done', 'error', 'navigation', 'disposed', 'account-rese
   })
 }
 
+test('disconnected history remains readable and usable; grant-off only blocks inference', async t => {
+  let emailState = 'disconnected'
+  t.mock.method(globalThis, 'fetch', async path => Response.json(path.includes(`/threads/${threadId}`)
+    ? { ...page, thread: savedThread('Saved email'), messages: [{ id: 'saved', role: 'assistant', createdAt: '2026-01-01T00:00:00.000Z', parts: [{ type: 'text', text: 'Saved email summary' }] }], pending: null, emailState }
+    : { ...page, threads: [] }))
+  const { chat, router } = await mount(t)
+  await router.replace({ name: 'chat-thread', params: { threadId } })
+  await chat.refresh()
+  assert.equal(chat.emailState.value, 'disconnected')
+  assert.equal(chat.blocked.value, false)
+  assert.equal(chat.requiresNewChat.value, false)
+  assert.equal(chat.messages.value[0].parts[0].text, 'Saved email summary')
+  emailState = 'access-required'
+  await chat.refresh()
+  assert.equal(chat.blocked.value, true)
+  assert.equal(chat.messages.value[0].parts[0].text, 'Saved email summary')
+})
+
 test('returning to chat refreshes warm list after an off-route title settles', async t => {
   let title = 'Mail Butler chat', reads = 0
   t.mock.method(globalThis, 'fetch', async () => {
