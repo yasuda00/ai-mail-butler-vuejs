@@ -164,6 +164,8 @@ test('duplicate decision clicks submit once and stopped dispatch never claims ro
     } }), { headers: { 'Content-Type': 'application/x-ndjson' } })
   })
   const { chat } = await mount(t)
+  queryClient.setQueryData(['gmail', 'status', 'one'], { configured: true, pending: null, accounts: [{ accountId: 'original', state: 'connected' }] })
+  await tick()
   chat.pending.value = { type: 'paused', id: 'a18c35a4-7710-41b6-aefb-aed59b223af1', kind: 'consent', name: 'search', details: {}, expiresAt: Date.now() + 10000 }
   const first = chat.decide(true)
   const second = chat.decide(true)
@@ -313,6 +315,77 @@ test('disconnected history remains readable and usable; grant-off only blocks in
   assert.equal(chat.blocked.value, true)
   assert.equal(chat.messages.value[0].parts[0].text, 'Saved email summary')
 })
+
+for (const emailState of ['available', 'disconnected', 'access-required', 'mismatch', 'checking', 'unavailable']) {
+  test(`email capability ${emailState} preserves transcript and draft, gates inference and decisions`, async t => {
+    let posts = 0
+    t.mock.method(globalThis, 'fetch', async (path, options) => {
+      if (options?.method === 'POST') { posts++; throw new Error('must not replay') }
+      return Response.json(path.includes(`/threads/${threadId}`)
+        ? { ...page, thread: savedThread('Saved email'), messages: [{ id: 'saved', role: 'assistant', createdAt: '2026-01-01T00:00:00.000Z', parts: [{ type: 'text', text: 'Saved summary' }] }], pending: null, emailState }
+        : { ...page, threads: [] })
+    })
+    const { chat, router } = await mount(t)
+    await router.replace({ name: 'chat-thread', params: { threadId } })
+    chat.draft.value = 'Keep draft'
+    await chat.refresh()
+    assert.equal(chat.emailState.value, emailState)
+    assert.equal(chat.blocked.value, ['access-required', 'mismatch'].includes(emailState))
+    assert.equal(chat.messages.value[0].parts[0].text, 'Saved summary')
+    assert.equal(chat.draft.value, 'Keep draft')
+    if (['access-required', 'mismatch', 'checking', 'unavailable'].includes(emailState)) {
+      chat.pending.value = { type: 'paused', id: threadId, expiresAt: Date.now() + 10000 }
+      await chat.decide(true)
+      assert.equal(posts, 0)
+      chat.pending.value = null
+    }
+    queryClient.setQueryData(['gmail', 'agent-access', 'one'], { enabled: false })
+    await nextTick()
+    await chat.send([])
+    assert.equal(chat.blocked.value, true)
+    assert.equal(posts, 0)
+    assert.equal(chat.draft.value, 'Keep draft')
+  })
+}
+
+test('unknown global Gmail status keeps unbound chat open but explicitly excludes live tools', async t => {
+  const bodies = []
+  intercept(t, async (_, options) => {
+    bodies.push(JSON.parse(options.body))
+    return new Response('{"type":"done","truncated":false}\n', { headers: { 'Content-Type': 'application/x-ndjson' } })
+  })
+  const { chat } = await mount(t)
+  queryClient.setQueryData(['gmail', 'status', 'one'], { configured: true, accounts: [], pending: 'link_pending' })
+  await nextTick()
+  assert.equal(chat.blocked.value, false)
+  chat.draft.value = 'General discussion'
+  await chat.send([])
+  assert.equal(bodies[0].accountId, null)
+})
+
+for (const transport of ['http', 'stream']) {
+  test(`mailbox mismatch via ${transport} soft-locks without sign-out, replay, or lost draft`, async t => {
+    let posts = 0
+    intercept(t, async () => {
+      posts++
+      return transport === 'http'
+        ? Response.json({ code: 'gmail_conversation_mismatch' }, { status: 409 })
+        : new Response('{"type":"error","code":"gmail_conversation_mismatch","message":"private"}\n', { headers: { 'Content-Type': 'application/x-ndjson' } })
+    })
+    const { chat } = await mount(t)
+    chat.draft.value = 'Original message'
+    await chat.send([])
+    assert.equal(chat.emailState.value, 'mismatch')
+    assert.equal(chat.blocked.value, true)
+    assert.equal(chat.error.value, '')
+    assert.equal(chat.messages.value[0].parts[0].text, 'Original message')
+    chat.draft.value = 'Keep draft'
+    await chat.send([])
+    assert.equal(chat.draft.value, 'Keep draft')
+    assert.equal(posts, 1)
+    assert.equal(queryClient.getQueryData(['auth', 'session']).user.id, 'one')
+  })
+}
 
 test('returning to chat refreshes warm list after an off-route title settles', async t => {
   let title = 'Mail Butler chat', reads = 0

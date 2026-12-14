@@ -18,6 +18,7 @@ const messages = {
   chat_history_route_changed: 'Conversation authorization changed or uses an older format. Start a new chat. Nothing will be replayed automatically.',
   gmail_chat_unavailable: 'Gmail is not enabled for this model route.',
   gmail_agent_access_denied: 'Enable email access in Gmail settings to continue this conversation with AI.',
+  gmail_conversation_mismatch: 'This conversation belongs to a different Gmail mailbox. Reconnect the original mailbox in Gmail settings or start a new chat. Nothing will be replayed.',
   gmail_connection_required: 'Connect an active Gmail mailbox first.',
   gmail_reconnect_required: 'Reconnect Gmail before continuing.',
   gmail_review_stale: 'Mailbox review changed. Request a new review.',
@@ -175,7 +176,7 @@ export type ChatThread = { threadId: string | null; title: string; createdAt: st
 export type ChatMessage = { id: string; role: 'user' | 'assistant'; createdAt: string; parts: { type: 'text'; text: string }[] }
 export type ChatPage = { page: number; perPage: number; total: number; hasMore: boolean }
 export type ChatThreadList = ChatPage & { threads: ChatThread[] }
-export type ChatHistory = ChatPage & { thread: ChatThread; messages: ChatMessage[]; pending: ChatPending | null; emailState?: 'available' | 'disconnected' | 'access-required' | null }
+export type ChatHistory = ChatPage & { thread: ChatThread; messages: ChatMessage[]; pending: ChatPending | null; emailState?: 'available' | 'disconnected' | 'access-required' | 'mismatch' | 'checking' | 'unavailable' | null }
 function parseThread(raw: unknown): ChatThread {
   const v = object(raw), threadId = v.threadId === null ? null : uuid(v.threadId), canResume = boolean(v.canResume)
   if (canResume && threadId === null) return invalid()
@@ -192,7 +193,7 @@ export function parseChatThreads(value: unknown): ChatThreadList {
 }
 export function parseChatHistory(value: unknown): ChatHistory {
   const v = object(value)
-  if (v.emailState !== undefined && v.emailState !== null && !['available', 'disconnected', 'access-required'].includes(string(v.emailState))) return invalid()
+  if (v.emailState !== undefined && v.emailState !== null && !['available', 'disconnected', 'access-required', 'mismatch', 'checking', 'unavailable'].includes(string(v.emailState))) return invalid()
   return { ...parsePage(v), ...(v.emailState === undefined ? {} : { emailState: v.emailState as ChatHistory['emailState'] }), thread: parseThread(v.thread), pending: v.pending === null ? null : parseChatPending(v.pending), messages: array(v.messages, raw => {
     const m = object(raw)
     if (m.role !== 'user' && m.role !== 'assistant') return invalid()

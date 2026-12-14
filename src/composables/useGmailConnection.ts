@@ -80,6 +80,8 @@ export function useGmailConnection() {
           if (action.target === null) return { ...list, pending: null }
           return { ...list, accounts: list.accounts.filter(account => account.accountId !== action.target) }
         })
+        // Mailbox changes retire saved conversation capabilities, never replay a turn.
+        await queryClient.invalidateQueries({ queryKey: ['chat', 'history', accountKey[2]] })
         if (!mounted) await queryClient.invalidateQueries(filter)
         else if (typeof result === 'string' && action.kind === 'connect') action.openLink(result)
       } catch (cause) {

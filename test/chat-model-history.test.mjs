@@ -55,12 +55,14 @@ test('model and added mailbox preserve thread, transcript and draft; subsequent 
     return completed()
   })
   const { chat, router } = await mount(t)
+  queryClient.setQueryData(['gmail', 'status', 'one'], { configured: true, pending: null, accounts: [{ accountId: 'original', state: 'connected' }] })
+  await tick()
   chat.draft.value = 'First'
   await chat.send([])
   chat.draft.value = 'Unsent draft'
   const before = structuredClone(chat.messages.value.map(toRaw))
   queryClient.setQueryData(['openrouter', 'status', 'one'], { configured: true, model: 'new-model', endpoint: 'new-endpoint' })
-  queryClient.setQueryData(['gmail', 'status', 'one'], { accounts: [{ accountId: 'original' }, { accountId: 'added' }] })
+  queryClient.setQueryData(['gmail', 'status', 'one'], { configured: true, pending: null, accounts: [{ accountId: 'original', state: 'connected', email: 'original@example.test' }, { accountId: 'added', state: 'connected', email: 'added@example.test' }] })
   await queryClient.invalidateQueries({ queryKey: ['gmail', 'status', 'one'] })
   await tick()
   assert.equal(chat.threadId.value, threadId)
@@ -123,6 +125,8 @@ test('stale decision rejection after model switch withdraws control and never re
   })
   const { chat } = await mount(t)
   queryClient.setQueryData(['openrouter', 'status', 'one'], { configured: true, model: 'new-model', endpoint: 'new-endpoint' })
+  queryClient.setQueryData(['gmail', 'status', 'one'], { configured: true, pending: null, accounts: [{ accountId: 'original', state: 'connected' }] })
+  await tick()
   chat.pending.value = { type: 'paused', id: threadId, kind: 'write', name: 'send_message', accountId: 'original', details: { args: {}, basis: {} }, expiresAt: Date.now() + 10000 }
   await chat.decide(true)
   assert.equal(posts, 1)

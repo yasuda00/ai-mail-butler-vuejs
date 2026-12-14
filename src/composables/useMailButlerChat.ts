@@ -5,6 +5,7 @@ import { useSession } from '@/stores/session'
 import { getSessionGeneration, queryClient } from '@/lib/query-client'
 import { ChatApiError, deleteChatThread, getChatHistory, getChatThreads, resumeChat, streamChat, type ChatEvent, type ChatMessage, type ChatPending } from '@/lib/chat-api'
 import { getOpenRouterStatus } from '@/lib/openrouter-api'
+import type { GmailStatus } from '@/lib/gmail-api'
 
 export function useMailButlerChat() {
   const session = useSession()
@@ -36,7 +37,20 @@ export function useMailButlerChat() {
     enabled: false,
   }))
   const needsAiKey = computed(() => aiStatus.data.value?.configured === false)
-  const emailState = computed(() => history.data.value?.pages[0]?.emailState ?? null)
+  const emailFailure = shallowRef<'mismatch' | 'access-required' | null>(null)
+  const emailAccess = useQuery<{ enabled: boolean }>(() => ({
+    queryKey: ['gmail', 'agent-access', scope.value], enabled: false,
+  }))
+  const gmailStatus = useQuery<GmailStatus>(() => ({ queryKey: ['gmail', 'status', scope.value], enabled: false }))
+  const liveEmailBlocked = computed(() => {
+    const status = gmailStatus.data.value
+    return !status?.configured || gmailStatus.isFetching.value || gmailStatus.isError.value ||
+      status.pending === 'link_pending' || status.pending === 'disconnect_pending' ||
+      status.accounts.some(account => ['disconnect_pending', 'ownership_unverified', 'profile_unverified'].includes(account.state))
+  })
+  const emailState = computed(() => emailFailure.value ?? history.data.value?.pages[0]?.emailState ?? null)
+  const emailBlocked = computed(() => emailState.value === 'mismatch' || emailState.value === 'access-required' ||
+    (emailState.value !== null && emailAccess.data.value?.enabled === false))
   const threads = useInfiniteQuery(() => ({
     queryKey: ['chat', 'threads', scope.value], initialPageParam: 0,
     queryFn: ({ pageParam, signal }) => getChatThreads(pageParam, signal),
@@ -54,7 +68,7 @@ export function useMailButlerChat() {
   const list = computed(() => threads.data.value?.pages.flatMap(page => page.threads) ?? [])
   const busy = computed(() => status.value === 'streaming')
   const canDelete = computed(() => Boolean(session.value && threadId.value && !fresh.value && !busy.value && !deleting.value))
-  const blocked = computed(() => !session.value || needsAiKey.value || emailState.value === 'access-required' || busy.value || deleting.value || deleteUncertain.value || requiresNewChat.value || Boolean(pending.value) ||
+  const blocked = computed(() => !session.value || needsAiKey.value || emailBlocked.value || busy.value || deleting.value || deleteUncertain.value || requiresNewChat.value || Boolean(pending.value) ||
     (!fresh.value && Boolean(threadId.value) && !local.value && (history.isPending.value || history.isError.value || history.hasNextPage.value || history.isFetching.value)))
 
   function reset() {
@@ -63,7 +77,7 @@ export function useMailButlerChat() {
     controller = undefined
     deleting.value = false; deleteError.value = ''; deleteUncertain.value = false
     draft.value = ''; local.value = null; pending.value = null; error.value = ''
-    requiresNewChat.value = false
+    requiresNewChat.value = false; emailFailure.value = null
     activity.value = []; downloads.value = []; outcome.value = ''; status.value = 'idle'
     fresh.value = route.query.new === '1'
   }
@@ -149,6 +163,11 @@ export function useMailButlerChat() {
           error.value = ''
           pending.value = null
         }
+        if (cause instanceof ChatApiError && ['gmail_conversation_mismatch', 'gmail_agent_access_denied'].includes(cause.code)) {
+          emailFailure.value = cause.code === 'gmail_conversation_mismatch' ? 'mismatch' : 'access-required'
+          pending.value = null
+          error.value = ''
+        }
         if (cause instanceof ChatApiError && cause.code === 'chat_history_route_changed') {
           requiresNewChat.value = true
           pending.value = null
@@ -182,17 +201,19 @@ export function useMailButlerChat() {
       await router.push({ name: 'chat-thread', params: { threadId: crypto.randomUUID() }, query: { new: '1' } })
       draft.value = text
     }
+    // Unknown linkage must not opt an unbound turn into live mailbox access.
+    const savedOnly = liveEmailBlocked.value || ['disconnected', 'checking', 'unavailable'].includes(emailState.value ?? '')
     const message = draft.value.trim()
     local.value = [...messages.value, { id: crypto.randomUUID(), role: 'user', createdAt: new Date().toISOString(), parts: [{ type: 'text', text: message }] }]
     draft.value = ''
     fresh.value = false
     // Removing the new-thread hint makes refresh request server history, never browser storage.
     void router.replace({ name: 'chat-thread', params: { threadId: threadId.value } })
-    await run((signal, receive) => streamChat({ threadId: threadId.value, message, ...(attachmentIds.length ? { attachmentIds } : {}) }, signal, receive))
+    await run((signal, receive) => streamChat({ threadId: threadId.value, message, ...(savedOnly ? { accountId: null } : {}), ...(attachmentIds.length ? { attachmentIds } : {}) }, signal, receive))
   }
   async function decide(approve: boolean) {
     const card = pending.value
-    if (!card || needsAiKey.value || busy.value || deleting.value || deleteUncertain.value || requiresNewChat.value || card.expiresAt <= Date.now()) return
+    if (!card || needsAiKey.value || emailBlocked.value || liveEmailBlocked.value || emailState.value === 'checking' || emailState.value === 'unavailable' || busy.value || deleting.value || deleteUncertain.value || requiresNewChat.value || card.expiresAt <= Date.now()) return
     await run((signal, receive) => resumeChat({ threadId: threadId.value, id: card.id, approve }, signal, receive), card)
   }
   async function refresh() {
@@ -202,6 +223,7 @@ export function useMailButlerChat() {
     local.value = null; pending.value = null; activity.value = []; downloads.value = []; fresh.value = false
     error.value = ''; outcome.value = ''; status.value = 'idle'
     const result = await history.refetch()
+    if (result.isSuccess && token === revision && generation === getSessionGeneration()) emailFailure.value = null
     if (!disposed && !requiresNewChat.value && token === revision && generation === getSessionGeneration() && result.isSuccess) {
       deleteUncertain.value = false
       pending.value = result.data.pages.at(-1)?.pending ?? null
@@ -251,5 +273,5 @@ export function useMailButlerChat() {
   async function newChat() {
     await router.push({ name: 'chat-thread', params: { threadId: crypto.randomUUID() }, query: { new: '1' } })
   }
-  return { threadId, draft, status, error, requiresNewChat, needsAiKey, emailState, pending, messages, list, threads, history, activity, downloads, outcome, busy, blocked, canDelete, deleting, deleteError, deleteChat, send, decide, refresh, newChat, stop: () => controller?.abort() }
+  return { threadId, draft, status, error, requiresNewChat, needsAiKey, emailState, emailBlocked, liveEmailBlocked, pending, messages, list, threads, history, activity, downloads, outcome, busy, blocked, canDelete, deleting, deleteError, deleteChat, send, decide, refresh, newChat, stop: () => controller?.abort() }
 }
