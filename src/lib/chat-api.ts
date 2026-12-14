@@ -17,7 +17,6 @@ const messages = {
   chat_not_found: 'Chat was not found.',
   chat_history_route_changed: 'Conversation authorization changed or uses an older format. Start a new chat. Nothing will be replayed automatically.',
   gmail_chat_unavailable: 'Gmail is not enabled for this model route.',
-  gmail_agent_access_denied: 'Email access is off or changed. Enable “Allow agent to use my email” in Gmail settings before asking me to use email content or take email actions. Your request was not replayed.',
   gmail_conversation_mismatch: 'This conversation’s original Gmail mailbox is not connected. Reconnect it in Gmail settings to use its email tools, or start a new chat for the currently connected mailbox. Your request was not replayed.',
   gmail_connection_required: 'Connect an active Gmail mailbox first.',
   gmail_reconnect_required: 'Reconnect Gmail before continuing.',

@@ -11,7 +11,7 @@ registerHooks({ resolve(specifier, context, nextResolve) {
 const { completeAndRefreshGmailLink } = await import('../src/lib/gmail-link-completion.ts')
 const { clearSession, queryClient } = await import('../src/lib/query-client.ts')
 const account = { user: { id: 'one' }, expiresAt: '2099-01-01T00:00:00Z' }
-const key = ['gmail', 'agent-access', 'one']
+const key = ['gmail', 'status', 'one']
 
 function setup(t, respond) {
   clearSession(account)
@@ -28,45 +28,19 @@ function setup(t, respond) {
   return calls
 }
 
-for (const enabled of [true, false]) {
-  test(`verified link refreshes persisted ${enabled} without a grant write`, async t => {
-    const calls = setup(t, async request => {
-      if (request.method === 'POST') {
-        assert.deepEqual(await request.json(), { session_uri: 'inert-verifier' })
-        return Response.json({ linked: true })
-      }
-      return Response.json({ enabled })
-    })
-    queryClient.setQueryData(key, { enabled: !enabled })
-    queryClient.setQueryData(['gmail', 'status', 'one'], { old: true })
-    queryClient.setQueryData(['chat', 'history', 'one', 'thread'], { old: true })
-    assert.equal(await completeAndRefreshGmailLink('inert-verifier'), true)
-    assert.deepEqual(queryClient.getQueryData(key), { enabled })
-    assert.equal(queryClient.getQueryState(['gmail', 'status', 'one']).isInvalidated, true)
-    assert.equal(queryClient.getQueryState(['chat', 'history', 'one', 'thread']).isInvalidated, true)
-    assert.deepEqual(calls, [['POST', '/api/mail-butler/gmail/callback'], ['GET', '/api/mail-butler/gmail/agent-access']])
-  })
-}
-
-test('obsolete pre-callback read is cancelled before authoritative grant read', async t => {
-  let gets = 0
-  const arrived = Promise.withResolvers()
-  setup(t, request => {
-    if (request.method === 'POST') return Response.json({ linked: true })
-    if (++gets > 1) return Response.json({ enabled: true })
-    return new Promise((_, reject) => {
-      request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true })
-      arrived.resolve()
-    })
-  })
-  const { getGmailAgentAccess } = await import('../src/lib/gmail-api.ts')
-  const old = queryClient.fetchQuery({ queryKey: key, queryFn: ({ signal }) => getGmailAgentAccess(signal), retry: false }).catch(() => undefined)
-  await arrived.promise
-  assert.equal(await completeAndRefreshGmailLink('inert-verifier'), true)
-  await old
-  assert.equal(gets, 2)
-  assert.deepEqual(queryClient.getQueryData(key), { enabled: true })
-})
+test('verified link invalidates connection and chat without another access request', async t => {
+  const calls = setup(t, async request => {
+    assert.equal(request.method, 'POST');
+    assert.deepEqual(await request.json(), { session_uri: 'inert-verifier' });
+    return Response.json({ linked: true });
+  });
+  queryClient.setQueryData(['gmail', 'status', 'one'], { old: true });
+  queryClient.setQueryData(['chat', 'history', 'one', 'thread'], { old: true });
+  assert.equal(await completeAndRefreshGmailLink('inert-verifier'), true);
+  assert.equal(queryClient.getQueryState(['gmail', 'status', 'one']).isInvalidated, true);
+  assert.equal(queryClient.getQueryState(['chat', 'history', 'one', 'thread']).isInvalidated, true);
+  assert.deepEqual(calls, [['POST', '/api/mail-butler/gmail/callback']]);
+});
 
 test('late callback cannot read or change another account', async t => {
   const gate = Promise.withResolvers()
@@ -78,26 +52,14 @@ test('late callback cannot read or change another account', async t => {
   gate.resolve(Response.json({ linked: true }))
   assert.equal(await completing, false)
   assert.equal(queryClient.getQueryData(key), undefined)
-  assert.equal(queryClient.getQueryData(['gmail', 'agent-access', 'two']), undefined)
+  assert.equal(queryClient.getQueryData(['gmail', 'status', 'two']), undefined)
   assert.equal(calls.length, 1)
 })
 
-test('uncertain completion reconciles access but never retries callback', async t => {
-  const calls = setup(t, request => {
-    if (request.method === 'POST') throw new Error('uncertain')
-    return Response.json({ enabled: true })
-  })
-  await assert.rejects(completeAndRefreshGmailLink('inert-verifier'), /uncertain/)
-  assert.deepEqual(queryClient.getQueryData(key), { enabled: true })
-  assert.deepEqual(calls.map(([method]) => method), ['POST', 'GET'])
-})
-
-test('failed authoritative read does not manufacture enabled status or retry', async t => {
-  const calls = setup(t, request => request.method === 'POST'
-    ? Response.json({ linked: true }) : new Response(null, { status: 503 }))
-  queryClient.setQueryData(key, { enabled: false })
-  assert.equal(await completeAndRefreshGmailLink('inert-verifier'), true)
-  assert.deepEqual(queryClient.getQueryData(key), { enabled: false })
-  assert.equal(queryClient.getQueryState(key).status, 'error')
-  assert.deepEqual(calls.map(([method]) => method), ['POST', 'GET'])
-})
+test('uncertain completion invalidates connection but never retries callback', async t => {
+  const calls = setup(t, () => { throw new Error('uncertain') });
+  queryClient.setQueryData(['gmail', 'status', 'one'], { old: true });
+  await assert.rejects(completeAndRefreshGmailLink('inert-verifier'), /uncertain/);
+  assert.equal(queryClient.getQueryState(['gmail', 'status', 'one']).isInvalidated, true);
+  assert.deepEqual(calls.map(([method]) => method), ['POST']);
+});

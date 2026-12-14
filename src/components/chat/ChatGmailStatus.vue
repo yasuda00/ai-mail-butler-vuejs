@@ -4,11 +4,8 @@ import { RouterLink } from 'vue-router'
 import { Mail } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { useGmailConnection } from '@/composables/useGmailConnection'
-import { useGmailAgentAccess } from '@/composables/useGmailAgentAccess'
 
 const gmail = useGmailConnection()
-// Share settings' account-scoped Query truth; never infer grants from a connection.
-useGmailAgentAccess()
 const state = computed(() => {
   const status = gmail.status.value
   if (gmail.busy.value) return 'checking'

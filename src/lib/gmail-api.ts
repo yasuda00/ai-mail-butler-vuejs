@@ -62,25 +62,6 @@ async function readStatus(signal: AbortSignal): Promise<GmailStatus> {
   return { configured: data.configured, accounts, pending }
 }
 
-export type GmailAgentAccess = { enabled: boolean }
-
-async function readAgentAccess(options: RequestInit): Promise<GmailAgentAccess> {
-  const data = await request('/agent-access', options)
-  if (typeof data?.enabled !== 'boolean') throw new Error('Invalid Gmail agent access response')
-  return { enabled: data.enabled }
-}
-
-export function getGmailAgentAccess(signal: AbortSignal) {
-  return readAgentAccess({ signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) })
-}
-
-export function setGmailAgentAccess(enabled: boolean, signal: AbortSignal) {
-  return readAgentAccess({
-    method: 'PUT', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ enabled }), signal,
-  })
-}
-
 export async function completeGmailLink(sessionUri: string) {
   const data = await request('/callback', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },

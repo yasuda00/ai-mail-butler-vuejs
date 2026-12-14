@@ -1,4 +1,4 @@
-import { completeGmailLink, getGmailAgentAccess } from './gmail-api.ts'
+import { completeGmailLink } from './gmail-api.ts'
 import { getSessionGeneration, queryClient, SESSION_KEY } from './query-client.ts'
 import type { Session } from './auth-api.ts'
 
@@ -13,20 +13,11 @@ export async function completeAndRefreshGmailLink(verifier: string) {
   } finally {
     // A callback response can be lost after commit. Never retry the one-time verifier.
     if (sameAccount()) {
-      const filter = { queryKey: ['gmail', 'agent-access', accountId], exact: true }
+      const filter = { queryKey: ['gmail', 'status', accountId], exact: true }
       await queryClient.cancelQueries(filter)
       if (sameAccount()) {
-        await queryClient.invalidateQueries({ ...filter, refetchType: 'none' })
-        if (!sameAccount()) return false
-        await queryClient.fetchQuery({
-          queryKey: filter.queryKey,
-          queryFn: ({ signal }) => getGmailAgentAccess(signal),
-          staleTime: 0, retry: false, networkMode: 'always',
-        }).catch(() => undefined)
-        if (sameAccount()) {
-          await queryClient.invalidateQueries({ queryKey: ['gmail', 'status', accountId] })
-          await queryClient.invalidateQueries({ queryKey: ['chat', 'history', accountId] })
-        }
+        await queryClient.invalidateQueries(filter)
+        await queryClient.invalidateQueries({ queryKey: ['chat', 'history', accountId] })
       }
     }
   }

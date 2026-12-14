@@ -201,20 +201,6 @@ test('history pagination follows stored hasMore even with no visible messages; r
   assert.ok(requests.some(path => path.endsWith('?page=1')))
 })
 
-test('email access change retires local pending controls without replaying a decision', async t => {
-  let posts = 0
-  intercept(t, async () => { posts++; throw new Error('must not dispatch') })
-  const { chat } = await mount(t)
-  queryClient.setQueryData(['gmail', 'agent-access', 'one'], { enabled: false })
-  chat.pending.value = { type: 'paused', id: 'a18c35a4-7710-41b6-aefb-aed59b223af1', kind: 'consent', name: 'search', details: {}, expiresAt: Date.now() + 10000 }
-  chat.status.value = 'paused'
-  await queryClient.invalidateQueries({ queryKey: ['gmail', 'agent-access', 'one'] })
-  assert.equal(chat.pending.value, null)
-  assert.equal(chat.status.value, 'idle')
-  await chat.decide(true)
-  assert.equal(posts, 0)
-})
-
 test('route departure invalidates originating history and return fetches authoritative state', async t => {
   let stored = false
   let reads = 0
@@ -298,7 +284,7 @@ for (const terminal of ['done', 'error', 'navigation', 'disposed', 'account-rese
   })
 }
 
-test('disconnected and grant-off history stay readable without locking composer', async t => {
+test('disconnected history stay readable without locking composer', async t => {
   let emailState = 'disconnected'
   t.mock.method(globalThis, 'fetch', async path => Response.json(path.includes(`/threads/${threadId}`)
     ? { ...page, thread: savedThread('Saved email'), messages: [{ id: 'saved', role: 'assistant', createdAt: '2026-01-01T00:00:00.000Z', parts: [{ type: 'text', text: 'Saved email summary' }] }], pending: null, emailState }
@@ -337,7 +323,6 @@ for (const emailState of ['available', 'disconnected', 'access-required', 'misma
     assert.equal(chat.messages.value[0].parts[0].text, 'Saved summary')
     assert.equal(chat.draft.value, 'Keep draft')
     assert.equal(posts, 0)
-    queryClient.setQueryData(['gmail', 'agent-access', 'one'], { enabled: false })
     await nextTick()
     await chat.send([])
     assert.equal(chat.blocked.value, false)

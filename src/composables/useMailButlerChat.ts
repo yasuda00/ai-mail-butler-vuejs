@@ -80,18 +80,7 @@ export function useMailButlerChat() {
       pending.value = null
     }
   }, { immediate: true })
-  const unsubscribe = queryClient.getQueryCache().subscribe(event => {
-    if (event.type !== 'updated' || event.action.type !== 'invalidate') return
-    const key = event.query.queryKey
-    if (key[0] !== 'gmail' || key[1] !== 'agent-access' || key[2] !== scope.value) return
-    // Access changes withdraw old authority, including a locally streamed pending card.
-    revision++
-    controller?.abort()
-    controller = undefined
-    pending.value = null; local.value = null; activity.value = []; downloads.value = []
-    status.value = 'idle'
-  })
-  onScopeDispose(() => { unsubscribe(); disposed = true; reset() })
+  onScopeDispose(() => { disposed = true; reset() })
 
   const { mutateAsync } = useMutation({
     mutationFn: (perform: () => Promise<void>) => perform(), retry: false, gcTime: 0, networkMode: 'always',
@@ -150,7 +139,7 @@ export function useMailButlerChat() {
           error.value = ''
           pending.value = null
         }
-        if (!signal.aborted && cause instanceof ChatApiError && ['gmail_conversation_mismatch', 'gmail_agent_access_denied', 'gmail_connection_required', 'gmail_reconnect_required', 'gmail_chat_unavailable'].includes(cause.code)) {
+        if (!signal.aborted && cause instanceof ChatApiError && ['gmail_conversation_mismatch', 'gmail_connection_required', 'gmail_reconnect_required', 'gmail_chat_unavailable'].includes(cause.code)) {
           // Safe server-rejection notice, not model output or proof an email action ran.
           assistant.parts[0]!.text += `${assistant.parts[0]!.text ? '\n\n' : ''}${cause.message}`
           pending.value = null
