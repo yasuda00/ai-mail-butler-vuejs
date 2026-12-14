@@ -26,6 +26,12 @@ test('one-time Gmail disclosure covers retained history across model switches wi
   assert.match(view, /aria-describedby="gmail-agent-details gmail-agent-privacy gmail-agent-off"/)
   assert.match(view, /without asking for further approval/)
   assert.match(view, /Off stops future email actions\. It does not undo sent mail or other completed changes, erase history, or disconnect Gmail/)
+  assert.match(view, /Connecting Gmail enables agent email access after the connection is verified/)
+  assert.match(view, /No second enable step is needed/)
+  assert.match(view, /it stays off when you link another mailbox/)
+  assert.match(view, /aria-describedby="gmail-agent-link gmail-agent-details gmail-agent-privacy gmail-agent-off gmail-return"/)
+  assert.match(view, /local extraction\/OCR when requested/)
+  assert.match(view, /Already dispatched writes may still complete/)
 })
 
 function mount(t) {

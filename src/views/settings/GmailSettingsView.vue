@@ -47,7 +47,7 @@ function connectGmail() {
     <div class="min-w-0 space-y-3 lg:col-span-2">
       <div class="space-y-3 rounded-md border p-4" :aria-busy="accessBusy" aria-label="Agent email access settings">
         <div class="flex items-center justify-between gap-4">
-          <label id="gmail-agent-label" class="text-sm font-medium" for="gmail-agent-access">Allow agent to use my email</label>
+          <label id="gmail-agent-label" class="text-sm font-medium" for="gmail-agent-access">Agent email access (optional pause)</label>
           <div class="flex shrink-0 items-center gap-3">
             <span v-if="accessBusy" role="status" aria-busy="true" aria-label="Updating email access"><Skeleton class="h-3 w-12" /></span>
             <span v-else role="status" class="text-xs text-muted-foreground">{{ accessError ? 'Unavailable' : access?.enabled ? 'On' : 'Off' }}</span>
@@ -56,7 +56,10 @@ function connectGmail() {
               @update:model-value="change" />
           </div>
         </div>
-        <p id="gmail-agent-details" class="text-sm leading-6 text-muted-foreground">When on, Mail Butler can carry out your requests to read, search, download and analyze email and attachments; send, reply and forward email; and make mailbox changes, including moving mail to Trash, without asking for further approval.</p>
+        <p id="gmail-agent-link" class="text-sm leading-6 text-muted-foreground">Connecting Gmail enables agent email access after the connection is verified. No second enable step is needed. If you previously turned access off, it stays off when you link another mailbox; use this switch to enable it again.</p>
+        <p id="gmail-agent-details" class="text-sm leading-6 text-muted-foreground">When on, Mail Butler can carry out your requests across linked Gmail accounts to read, search and download email and attachments; analyze attachments with local extraction/OCR when requested; send, reply and forward email; create and update drafts; and change labels, spam and reversible Trash, without asking for further approval.</p>
+        <p id="gmail-agent-privacy" class="text-sm leading-6 text-muted-foreground">Mailbox results, summaries and bounded extracted attachment text may be sent to OpenRouter and your selected eligible model/provider and saved in conversation history in PostgreSQL. Analysis does not send original attachment bytes or images to the model. Switching models keeps the same conversation thread. Retained Gmail history in that conversation may be sent to any newly selected valid, configured OpenRouter model and provider without separate approval for each model or provider.</p>
+        <p id="gmail-agent-off" class="text-sm leading-6 text-muted-foreground">Off stops future email actions. It does not undo sent mail or other completed changes, erase history, or disconnect Gmail. Already dispatched writes may still complete.</p>
         <p role="alert" class="text-sm text-destructive">{{ accessError ? 'Could not check email access. Refresh access status before making changes.' : notice }}</p>
         <Button v-if="accessError || notice" type="button" variant="outline" :disabled="accessBusy" @click="refreshAccess()">Refresh access status</Button>
       </div>
@@ -91,7 +94,7 @@ function connectGmail() {
       </p>
       <div class="flex flex-wrap gap-2">
         <Button v-if="canStartLink" type="button" variant="outline" :disabled="!canAct"
-          aria-describedby="gmail-return" class="max-sm:w-full" @click="connectGmail">
+          aria-describedby="gmail-agent-link gmail-agent-details gmail-agent-privacy gmail-agent-off gmail-return" class="max-sm:w-full" @click="connectGmail">
           <Mail aria-hidden="true" />
           {{ status?.accounts.length ? 'Add another Gmail account' : 'Connect Gmail' }}
         </Button>

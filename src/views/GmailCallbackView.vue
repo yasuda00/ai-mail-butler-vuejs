@@ -6,29 +6,33 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AuthPageLayout from '@/components/AuthPageLayout.vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
-import { completeGmailLink, GmailApiError } from '@/lib/gmail-api'
+import { GmailApiError } from '@/lib/gmail-api'
+import { completeAndRefreshGmailLink } from '@/lib/gmail-link-completion'
+import { getSessionGeneration } from '@/lib/query-client'
 
 const route = useRoute()
 const router = useRouter()
 const error = shallowRef('')
-const { mutateAsync } = useMutation({ mutationFn: completeGmailLink, retry: false, networkMode: 'always', gcTime: 0 })
+const { mutateAsync } = useMutation({ mutationFn: completeAndRefreshGmailLink, retry: false, networkMode: 'always', gcTime: 0 })
 let active = true
 onScopeDispose(() => { active = false })
 
 onMounted(async () => {
+  const generation = getSessionGeneration()
+  const current = () => active && generation === getSessionGeneration()
   const verifier = route.query.session_uri
   try {
     // Remove the one-time verifier before making the request or leaving this page.
     if (route.fullPath !== route.path && await router.replace({ name: 'gmail-callback' })) return
-    if (!active) return
+    if (!current()) return
     if (typeof verifier !== 'string' || !verifier || verifier.length > 4096) {
       error.value = 'The Gmail link is missing or invalid. Check your connection in Gmail settings.'
       return
     }
-    await mutateAsync(verifier)
-    if (active) await router.replace({ name: 'settings-gmail' })
+    const completed = await mutateAsync(verifier)
+    if (completed && current()) await router.replace({ name: 'settings-gmail' })
   } catch (cause) {
-    if (active) error.value = cause instanceof GmailApiError ? cause.message : 'Could not finish linking Gmail. Check your connection in Gmail settings.'
+    if (current()) error.value = cause instanceof GmailApiError ? cause.message : 'Could not finish linking Gmail. Check your connection in Gmail settings.'
   }
 })
 </script>
