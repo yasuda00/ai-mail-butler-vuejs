@@ -361,7 +361,7 @@ for (const transport of ['http', 'stream']) {
     assert.equal(chat.blocked.value, false)
     assert.equal(chat.error.value, '')
     assert.equal(chat.messages.value[0].parts[0].text, 'Original message')
-    assert.match(chat.messages.value.at(-1).parts[0].text, /original Gmail mailbox is not connected/)
+    assert.match(chat.messages.value.at(-1).parts[0].text, /ask again in this chat/)
     assert.doesNotMatch(chat.messages.value.at(-1).parts[0].text, /private/)
     assert.equal(posts, 1)
     chat.draft.value = 'Keep draft'

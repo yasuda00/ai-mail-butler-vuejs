@@ -58,7 +58,6 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
               </div>
               <div v-if="history.isError.value" role="alert" class="space-y-2 text-sm">
                 <p class="text-destructive">{{ historyError }}</p>
-                <p>Existing history stays protected by its saved mailbox scope and email access authorization. Switching models keeps the same thread; linking another mailbox does not expand its scope.</p>
                 <Button variant="outline" size="sm" @click="chat.newChat">Start a new chat</Button>
               </div>
               <div v-if="!messages.length && !fetchingHistory && !history.isError.value" class="py-12 text-center">

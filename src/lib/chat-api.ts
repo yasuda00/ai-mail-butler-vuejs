@@ -17,7 +17,7 @@ const messages = {
   chat_not_found: 'Chat was not found.',
   chat_history_route_changed: 'Conversation authorization changed or uses an older format. Start a new chat. Nothing will be replayed automatically.',
   gmail_chat_unavailable: 'Gmail is not enabled for this model route.',
-  gmail_conversation_mismatch: 'This conversation’s original Gmail mailbox is not connected. Reconnect it in Gmail settings to use its email tools, or start a new chat for the currently connected mailbox. Your request was not replayed.',
+  gmail_conversation_mismatch: 'The requested Gmail mailbox is unavailable. Check Gmail in Settings, then ask again in this chat. Nothing was replayed.',
   gmail_connection_required: 'Connect an active Gmail mailbox first.',
   gmail_reconnect_required: 'Reconnect Gmail before continuing.',
   gmail_review_stale: 'Mailbox review changed. Request a new review.',
