@@ -147,7 +147,7 @@ export function parseChatPending(value: unknown): ChatPending {
 }
 export type ChatEvent = ChatPending | { type: 'text'; text: string } | { type: 'tool'; id: string; name: string; status: 'running' | 'completed' | 'failed' } |
   { type: 'attachment'; fileName: string; downloadUrl: string } | { type: 'decision_accepted'; id: string; writeDispatched: boolean } |
-  { type: 'done'; truncated: boolean } | { type: 'error'; message: string }
+  { type: 'done'; truncated: boolean } | { type: 'error'; message: string; code?: ChatErrorCode }
 export function parseChatEvent(value: unknown): ChatEvent {
   const v = object(value)
   switch (v.type) {
@@ -165,7 +165,8 @@ export function parseChatEvent(value: unknown): ChatEvent {
     case 'paused': return parseChatPending(v)
     case 'decision_accepted': return { type: v.type, id: uuid(v.id), writeDispatched: boolean(v.writeDispatched) }
     case 'done': return { type: v.type, truncated: boolean(v.truncated) }
-    case 'error': return { type: v.type, message: messages.stream_incomplete }
+    case 'error': return { type: v.type, message: messages.stream_incomplete,
+      ...(typeof v.code === 'string' && Object.hasOwn(messages, v.code) ? { code: v.code as ChatErrorCode } : {}) }
     default: return invalid()
   }
 }
@@ -208,7 +209,8 @@ async function checked(path: string, options: RequestInit): Promise<Response> {
     const data: unknown = await response.json().catch(() => null)
     options.signal?.throwIfAborted()
     const code = data && typeof data === 'object' && 'code' in data ? data.code : undefined
-    throw new ChatApiError(response.status === 401 ? 'not_signed_in' : typeof code === 'string' && Object.hasOwn(messages, code) ? code as ChatErrorCode : 'request_failed', response.status)
+    throw new ChatApiError(code === 'openrouter_key_required' || code === 'openrouter_key_rejected' ? code
+      : response.status === 401 ? 'not_signed_in' : typeof code === 'string' && Object.hasOwn(messages, code) ? code as ChatErrorCode : 'request_failed', response.status)
   }
   return response
 }

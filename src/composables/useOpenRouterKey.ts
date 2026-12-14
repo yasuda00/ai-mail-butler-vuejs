@@ -42,14 +42,14 @@ export function useOpenRouterKey() {
     perform = async () => {
       let succeeded = false
       try {
-        if (secret === null) await removeOpenRouterKey()
-        else await saveOpenRouterKey(secret)
+        const result = secret === null ? await removeOpenRouterKey() : await saveOpenRouterKey(secret)
         succeeded = true
         secret = null
         if (!sameAccount()) return
         saved?.()
         await queryClient.cancelQueries(filter)
         if (!sameAccount()) return
+        queryClient.setQueryData(accountKey, result)
         await queryClient.invalidateQueries({ ...filter, refetchType: 'none' })
         await queryClient.fetchQuery({ queryKey: accountKey, queryFn: ({ signal }) => getOpenRouterStatus(signal), staleTime: 0, retry: false })
       } catch (cause) {

@@ -60,6 +60,54 @@ test('one send streams once; completion remains separate from server history', a
   assert.equal(chat.messages.value.at(-1).parts[0].text, 'Hello')
 })
 
+for (const code of ['openrouter_key_required', 'openrouter_key_rejected']) {
+  for (const transport of ['http', 'stream']) {
+    test(`${code} via ${transport} soft-locks composer without losing history or session`, async t => {
+      let posts = 0
+      intercept(t, async () => {
+        posts++
+        return transport === 'http'
+          ? Response.json({ code, error: 'private upstream' }, { status: 401 })
+          : new Response(JSON.stringify({ type: 'error', code, message: 'private upstream' }) + '\n', { headers: { 'Content-Type': 'application/x-ndjson' } })
+      })
+      const { chat } = await mount(t)
+      queryClient.setQueryData(['openrouter', 'status', 'one'], { configured: true, model: 'model', endpoint: 'endpoint' })
+      chat.draft.value = 'Keep this turn readable'
+      await chat.send([])
+      await nextTick()
+      assert.equal(chat.needsAiKey.value, true)
+      assert.equal(chat.blocked.value, true)
+      assert.equal(chat.error.value, '')
+      assert.equal(chat.messages.value[0].parts[0].text, 'Keep this turn readable')
+      assert.equal(queryClient.getQueryData(['auth', 'session']).user.id, 'one')
+      chat.draft.value = 'Do not replay'
+      await chat.send([])
+      assert.equal(posts, 1)
+      queryClient.setQueryData(['openrouter', 'status', 'one'], { configured: true, model: 'replacement', endpoint: 'endpoint' })
+      await nextTick()
+      assert.equal(chat.needsAiKey.value, false)
+      assert.equal(chat.blocked.value, false)
+      assert.equal(chat.draft.value, 'Do not replay')
+      assert.equal(posts, 1)
+    })
+  }
+}
+
+test('shared key deletion blocks send and resume while preserving messages and draft', async t => {
+  let posts = 0
+  intercept(t, async () => { posts++; throw new Error('must not dispatch') })
+  const { chat } = await mount(t)
+  chat.draft.value = 'Unsaved draft'
+  queryClient.setQueryData(['openrouter', 'status', 'one'], { configured: false, model: null, endpoint: null })
+  await nextTick()
+  assert.equal(chat.needsAiKey.value, true)
+  await chat.send([])
+  chat.pending.value = { type: 'paused', id: threadId, expiresAt: Date.now() + 10000 }
+  await chat.decide(true)
+  assert.equal(posts, 0)
+  assert.equal(chat.draft.value, 'Unsaved draft')
+})
+
 test('stream updates only live answer, preserving transcript identity and reactive text', async t => {
   let stream
   intercept(t, async () => new Response(new ReadableStream({ start(controller) { stream = controller } }), {

@@ -110,6 +110,26 @@ test('confirmed save clears input even if refresh fails, then requires explicit 
   assert.equal(f.panel.status.value.configured, true)
 })
 
+test('confirmed deletion locks shared cache before held readback and survives refresh failure', { timeout: 4000 }, async t => {
+  const f = fixture(t)
+  await until(f.panel.canAct)
+  queryClient.setQueryData(['openrouter', 'status', 'test'], configured)
+  const readback = Promise.withResolvers()
+  const reading = Promise.withResolvers()
+  f.respond(req => {
+    if (req.method === 'DELETE') return Response.json(empty)
+    reading.resolve()
+    return readback.promise
+  })
+  const removing = f.panel.remove()
+  await reading.promise
+  assert.deepEqual(queryClient.getQueryData(['openrouter', 'status', 'test']), empty)
+  readback.resolve(new Response(null, { status: 502 }))
+  await removing
+  assert.deepEqual(f.panel.status.value, empty)
+  assert.match(f.panel.error.value, /Change saved, but status refresh failed/)
+})
+
 test('401 uses existing session reset; late writes cannot populate another account cache', { timeout: 4000 }, async t => {
   const f = fixture(t)
   await until(f.panel.canAct)

@@ -13,6 +13,7 @@ import ChatComposer from '@/components/chat/ChatComposer.vue'
 
 import ChatTranscriptMessage from '@/components/chat/ChatTranscriptMessage.vue'
 import { useChatContext } from '@/composables/chat-context'
+import { RouterLink } from 'vue-router'
 
 
 
@@ -29,7 +30,7 @@ const ChatDecisionCard = defineAsyncComponent({
   delay: 0, timeout: 30000, suspensible: false,
 })
 const chat = useChatContext()
-const { threadId, draft, status, error, requiresNewChat, pending, messages, history, activity, downloads, outcome, busy, blocked, deleting } = chat
+const { threadId, draft, status, error, requiresNewChat, needsAiKey, pending, messages, history, activity, downloads, outcome, busy, blocked, deleting } = chat
 const modelReady = shallowRef(false)
 
 const historyError = computed(() => history.error.value instanceof Error ? history.error.value.message : 'Conversation could not be loaded. Refresh or start a new chat.')
@@ -75,7 +76,7 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
                   <TraceTitle :aria-busy="item.status === 'running' && busy" :aria-label="item.status === 'running' && busy ? `Running ${item.name}` : undefined"><Skeleton v-if="item.status === 'running' && busy" class="h-4 w-48" /><span v-else>{{ item.name }} · {{ item.status === 'running' ? 'Outcome not confirmed' : item.status === 'failed' ? 'Step failed' : 'Step finished' }}</span></TraceTitle>
                 </TraceLine>
               </Trace>
-              <ChatDecisionCard v-if="pending" :pending="pending" :disabled="busy || deleting" :processing="busy" @decide="chat.decide" />
+              <ChatDecisionCard v-if="pending" :pending="pending" :disabled="busy || deleting || needsAiKey" :processing="busy" @decide="chat.decide" />
               <div v-if="downloads.length" class="space-y-2">
                 <p class="text-xs text-muted-foreground">Private download links. Email analysis follows your email access setting. Links are not restored from history.</p>
                 <a v-for="(file, index) in downloads" :key="index" :href="file.downloadUrl" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="flex items-center gap-2 text-sm underline underline-offset-4"><ArrowDown class="size-4" aria-hidden="true" />{{ file.fileName }}</a>
@@ -91,7 +92,12 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
         </MessageScroller>
       </MessageScrollerProvider>
       <div class="mx-auto mt-auto w-full max-w-3xl px-4 pb-4 sm:px-6">
-        <ChatComposer :key="threadId" v-model="draft" :disabled="blocked || !modelReady" :streaming="busy" @send="chat.send" @stop="chat.stop">
+        <p id="chat-key-status" role="status" aria-live="polite" class="text-sm text-muted-foreground">
+          <template v-if="needsAiKey">Chat paused. Add or replace your OpenRouter key to continue. History stays readable.
+            <Button as-child variant="link" size="sm" class="px-0"><RouterLink :to="{ name: 'settings-openrouter' }">Open key settings</RouterLink></Button>
+          </template>
+        </p>
+        <ChatComposer :key="threadId" v-model="draft" :disabled="blocked || !modelReady" :needs-ai-key="needsAiKey" :streaming="busy" @send="chat.send" @stop="chat.stop">
           <template #model>
             <ChatModelPicker :disabled="busy || Boolean(pending)" @ready="modelReady = $event" />
           </template>
