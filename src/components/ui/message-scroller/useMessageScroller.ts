@@ -769,13 +769,14 @@ function createEngine(props: MessageScrollerProviderProps) {
   function handleContentChange() {
     if (!content)
       return
-    const children = getMessageChildren(content, spacer)
+    const children = getMessageChildren(content, spacer).filter(child => child.dataset.messageId)
     const previousCount = itemCount
     const previousFirst = firstItem
     itemCount = children.length
     firstItem = children[0] ?? null
 
     applyContentChange(children, previousCount, previousFirst)
+    children.forEach(child => handledScrollAnchors.add(child))
     capturePrependAnchor()
   }
 

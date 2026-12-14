@@ -4,9 +4,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Message, MessageContent } from '@/components/ui/message'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
 import type { ChatMessage } from '@/lib/chat-api'
+import { renderChatMarkdown } from '@/lib/chat-markdown'
 
 const { message, streaming = false } = defineProps<{ message: ChatMessage; streaming?: boolean }>()
 const text = computed(() => message.parts.map(part => part.text).join(''))
+const formattedText = computed(() => renderChatMarkdown(text.value))
 </script>
 
 <template>
@@ -15,7 +17,28 @@ const text = computed(() => message.parts.map(part => part.text).join(''))
       <span class="sr-only">{{ message.role === 'user' ? 'You' : 'Mail Butler' }}</span>
       <Bubble v-if="message.role === 'user'" align="end" variant="muted"><BubbleContent class="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{{ text }}</BubbleContent></Bubble>
       <div v-else-if="streaming && !text" role="status" aria-busy="true" aria-label="Generating assistant reply" class="w-64 max-w-full space-y-3 py-2"><Skeleton class="h-4 w-full" /><Skeleton class="h-4 w-3/4" /></div>
-      <p v-else class="whitespace-pre-wrap text-sm leading-7 break-words [overflow-wrap:anywhere]">{{ text }}</p>
+      <div v-else class="chat-markdown min-w-0 text-sm leading-7 break-words [overflow-wrap:anywhere]" v-html="formattedText" />
     </MessageContent>
   </Message>
 </template>
+
+<style scoped>
+.chat-markdown :deep(> * + *) { margin-top: 0.75rem; }
+.chat-markdown :deep(strong) { font-weight: 600; }
+.chat-markdown :deep(h1),
+.chat-markdown :deep(h2),
+.chat-markdown :deep(h3),
+.chat-markdown :deep(h4),
+.chat-markdown :deep(h5),
+.chat-markdown :deep(h6) { font-weight: 600; font-size: 1.125em; }
+.chat-markdown :deep(ul) { list-style: disc; padding-left: 1.5rem; }
+.chat-markdown :deep(ol) { list-style: decimal; padding-left: 1.5rem; }
+.chat-markdown :deep(a) { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+.chat-markdown :deep(code) { background: var(--muted); border-radius: 0.25rem; padding: 0.125rem 0.25rem; font-size: 0.875em; }
+.chat-markdown :deep(pre) { max-width: 100%; overflow-x: auto; background: var(--muted); border-radius: var(--radius); padding: 0.75rem; }
+.chat-markdown :deep(pre code) { padding: 0; background: transparent; }
+.chat-markdown :deep(blockquote) { border-left: 2px solid var(--border); padding-left: 1rem; color: var(--muted-foreground); }
+.chat-markdown :deep(table) { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.chat-markdown :deep(th),
+.chat-markdown :deep(td) { border: 1px solid var(--border); padding: 0.375rem 0.75rem; }
+</style>
