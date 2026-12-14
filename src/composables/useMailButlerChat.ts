@@ -56,7 +56,7 @@ export function useMailButlerChat() {
   const busy = computed(() => status.value === 'streaming')
   const canDelete = computed(() => Boolean(session.value && threadId.value && !fresh.value && !busy.value && !deleting.value))
   const blocked = computed(() => !session.value || needsAiKey.value || busy.value || deleting.value || deleteUncertain.value || requiresNewChat.value || Boolean(pending.value) ||
-    (!fresh.value && Boolean(threadId.value) && !local.value && (history.isPending.value || history.isError.value || history.hasNextPage.value || history.isFetching.value)))
+    (!fresh.value && Boolean(threadId.value) && !local.value && (history.isPending.value || history.isError.value || history.isFetching.value)))
 
   function reset() {
     revision++
@@ -207,6 +207,15 @@ export function useMailButlerChat() {
       status.value = pending.value ? 'paused' : 'idle'
     }
   }
+  async function loadNextMessages() {
+    if (busy.value || deleting.value || history.isFetching.value) return
+    const token = revision
+    // The local transcript masks fetched pages until history takes over again.
+    if (local.value) await refresh()
+    if (!disposed && token === revision && !deleting.value && !local.value && !history.isError.value && history.hasNextPage.value) {
+      await history.fetchNextPage()
+    }
+  }
   const deleteMutation = useMutation({
     mutationFn: (perform: () => Promise<void>) => perform(), retry: false, gcTime: 0, networkMode: 'always',
   })
@@ -250,5 +259,5 @@ export function useMailButlerChat() {
   async function newChat() {
     await router.push({ name: 'chat-thread', params: { threadId: crypto.randomUUID() }, query: { new: '1' } })
   }
-  return { threadId, draft, status, error, requiresNewChat, needsAiKey, pending, messages, list, threads, history, activity, downloads, outcome, busy, blocked, canDelete, deleting, deleteError, deleteChat, send, decide, refresh, newChat, stop: () => controller?.abort() }
+  return { threadId, draft, status, error, requiresNewChat, needsAiKey, pending, messages, list, threads, history, activity, downloads, outcome, busy, blocked, canDelete, deleting, deleteError, deleteChat, send, decide, refresh, loadNextMessages, newChat, stop: () => controller?.abort() }
 }

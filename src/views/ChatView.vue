@@ -67,8 +67,7 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
               <MessageScrollerItem v-for="message in messages" :key="message.id" :message-id="message.id" :scroll-anchor="message.role === 'user'">
                 <ChatTranscriptMessage :message="message" :streaming="busy && message.role === 'assistant'" />
               </MessageScrollerItem>
-              <Button v-if="history.hasNextPage.value && !busy" variant="outline" size="sm" :disabled="history.isFetching.value" :aria-busy="history.isFetchingNextPage.value" aria-label="Load next messages" @click="history.fetchNextPage()"><Skeleton v-if="history.isFetchingNextPage.value" class="h-4 w-32" /><span v-else>Load next messages</span></Button>
-              <p v-if="history.hasNextPage.value && !busy" class="text-xs text-muted-foreground">Load remaining history before continuing. Stored pages may contain no visible text.</p>
+              <Button v-if="history.hasNextPage.value && !busy" variant="outline" size="sm" :disabled="history.isFetching.value || deleting" :aria-busy="history.isFetchingNextPage.value" aria-label="Load next messages" @click="chat.loadNextMessages"><Skeleton v-if="history.isFetchingNextPage.value" class="h-4 w-32" /><span v-else>Load next messages</span></Button>
               <Trace v-if="activity.length">
                 <TraceLine v-for="item in activity" :key="item.id" :status="item.status === 'running' && busy ? 'running' : item.status === 'failed' ? 'error' : undefined">
                   <TraceIcon><Skeleton v-if="item.status === 'running' && busy" class="size-4 rounded-full" /><TriangleAlert v-else-if="item.status === 'failed'" /><CircleCheck v-else /></TraceIcon>
