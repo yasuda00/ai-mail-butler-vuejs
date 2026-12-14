@@ -298,7 +298,7 @@ for (const terminal of ['done', 'error', 'navigation', 'disposed', 'account-rese
   })
 }
 
-test('disconnected history remains readable and usable; grant-off only blocks inference', async t => {
+test('disconnected and grant-off history stay readable without locking composer', async t => {
   let emailState = 'disconnected'
   t.mock.method(globalThis, 'fetch', async path => Response.json(path.includes(`/threads/${threadId}`)
     ? { ...page, thread: savedThread('Saved email'), messages: [{ id: 'saved', role: 'assistant', createdAt: '2026-01-01T00:00:00.000Z', parts: [{ type: 'text', text: 'Saved email summary' }] }], pending: null, emailState }
@@ -306,21 +306,25 @@ test('disconnected history remains readable and usable; grant-off only blocks in
   const { chat, router } = await mount(t)
   await router.replace({ name: 'chat-thread', params: { threadId } })
   await chat.refresh()
-  assert.equal(chat.emailState.value, 'disconnected')
+
   assert.equal(chat.blocked.value, false)
   assert.equal(chat.requiresNewChat.value, false)
   assert.equal(chat.messages.value[0].parts[0].text, 'Saved email summary')
   emailState = 'access-required'
   await chat.refresh()
-  assert.equal(chat.blocked.value, true)
+  assert.equal(chat.blocked.value, false)
   assert.equal(chat.messages.value[0].parts[0].text, 'Saved email summary')
 })
 
 for (const emailState of ['available', 'disconnected', 'access-required', 'mismatch', 'checking', 'unavailable']) {
-  test(`email capability ${emailState} preserves transcript and draft, gates inference and decisions`, async t => {
+  test(`email capability ${emailState} preserves transcript and lets server handle requests`, async t => {
     let posts = 0
     t.mock.method(globalThis, 'fetch', async (path, options) => {
-      if (options?.method === 'POST') { posts++; throw new Error('must not replay') }
+      if (options?.method === 'POST') {
+        posts++
+        assert.equal(Object.hasOwn(JSON.parse(options.body), 'accountId'), false)
+        return new Response('{"type":"text","text":"Reply"}\n{"type":"done","truncated":false}\n', { headers: { 'Content-Type': 'application/x-ndjson' } })
+      }
       return Response.json(path.includes(`/threads/${threadId}`)
         ? { ...page, thread: savedThread('Saved email'), messages: [{ id: 'saved', role: 'assistant', createdAt: '2026-01-01T00:00:00.000Z', parts: [{ type: 'text', text: 'Saved summary' }] }], pending: null, emailState }
         : { ...page, threads: [] })
@@ -329,26 +333,20 @@ for (const emailState of ['available', 'disconnected', 'access-required', 'misma
     await router.replace({ name: 'chat-thread', params: { threadId } })
     chat.draft.value = 'Keep draft'
     await chat.refresh()
-    assert.equal(chat.emailState.value, emailState)
-    assert.equal(chat.blocked.value, ['access-required', 'mismatch'].includes(emailState))
+    assert.equal(chat.blocked.value, false)
     assert.equal(chat.messages.value[0].parts[0].text, 'Saved summary')
     assert.equal(chat.draft.value, 'Keep draft')
-    if (['access-required', 'mismatch', 'checking', 'unavailable'].includes(emailState)) {
-      chat.pending.value = { type: 'paused', id: threadId, expiresAt: Date.now() + 10000 }
-      await chat.decide(true)
-      assert.equal(posts, 0)
-      chat.pending.value = null
-    }
+    assert.equal(posts, 0)
     queryClient.setQueryData(['gmail', 'agent-access', 'one'], { enabled: false })
     await nextTick()
     await chat.send([])
-    assert.equal(chat.blocked.value, true)
-    assert.equal(posts, 0)
-    assert.equal(chat.draft.value, 'Keep draft')
+    assert.equal(chat.blocked.value, false)
+    assert.equal(posts, 1)
+    assert.equal(chat.messages.value.at(-1).parts[0].text, 'Reply')
   })
 }
 
-test('unknown global Gmail status keeps unbound chat open but explicitly excludes live tools', async t => {
+test('unknown global Gmail status leaves mailbox capability selection to server', async t => {
   const bodies = []
   intercept(t, async (_, options) => {
     bodies.push(JSON.parse(options.body))
@@ -360,11 +358,11 @@ test('unknown global Gmail status keeps unbound chat open but explicitly exclude
   assert.equal(chat.blocked.value, false)
   chat.draft.value = 'General discussion'
   await chat.send([])
-  assert.equal(bodies[0].accountId, null)
+  assert.equal(Object.hasOwn(bodies[0], 'accountId'), false)
 })
 
 for (const transport of ['http', 'stream']) {
-  test(`mailbox mismatch via ${transport} soft-locks without sign-out, replay, or lost draft`, async t => {
+  test(`mailbox mismatch via ${transport} appears in chat without locking, sign-out, or replay`, async t => {
     let posts = 0
     intercept(t, async () => {
       posts++
@@ -375,14 +373,16 @@ for (const transport of ['http', 'stream']) {
     const { chat } = await mount(t)
     chat.draft.value = 'Original message'
     await chat.send([])
-    assert.equal(chat.emailState.value, 'mismatch')
-    assert.equal(chat.blocked.value, true)
+    assert.equal(chat.blocked.value, false)
     assert.equal(chat.error.value, '')
     assert.equal(chat.messages.value[0].parts[0].text, 'Original message')
+    assert.match(chat.messages.value.at(-1).parts[0].text, /original Gmail mailbox is not connected/)
+    assert.doesNotMatch(chat.messages.value.at(-1).parts[0].text, /private/)
+    assert.equal(posts, 1)
     chat.draft.value = 'Keep draft'
     await chat.send([])
-    assert.equal(chat.draft.value, 'Keep draft')
-    assert.equal(posts, 1)
+    assert.equal(chat.draft.value, '')
+    assert.equal(posts, 2)
     assert.equal(queryClient.getQueryData(['auth', 'session']).user.id, 'one')
   })
 }

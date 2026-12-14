@@ -10,7 +10,6 @@ import ComponentLoadError from '@/components/loading/ComponentLoadError.vue'
 import { MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport } from '@/components/ui/message-scroller'
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace'
 import ChatComposer from '@/components/chat/ChatComposer.vue'
-import ChatGmailStatus from '@/components/chat/ChatGmailStatus.vue'
 
 import ChatTranscriptMessage from '@/components/chat/ChatTranscriptMessage.vue'
 import { useChatContext } from '@/composables/chat-context'
@@ -31,7 +30,7 @@ const ChatDecisionCard = defineAsyncComponent({
   delay: 0, timeout: 30000, suspensible: false,
 })
 const chat = useChatContext()
-const { threadId, draft, status, error, requiresNewChat, needsAiKey, emailState, emailBlocked, liveEmailBlocked, pending, messages, history, activity, downloads, outcome, busy, blocked, deleting } = chat
+const { threadId, draft, status, error, requiresNewChat, needsAiKey, pending, messages, history, activity, downloads, outcome, busy, blocked, deleting } = chat
 const modelReady = shallowRef(false)
 
 const historyError = computed(() => history.error.value instanceof Error ? history.error.value.message : 'Conversation could not be loaded. Refresh or start a new chat.')
@@ -45,7 +44,6 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
 
 
     <section aria-label="Mail Butler chat" class="flex min-h-0 min-w-0 flex-1 flex-col">
-      <ChatGmailStatus />
       <p class="sr-only" aria-live="polite" aria-atomic="true">{{ settledAnswer }}</p>
 
 
@@ -65,7 +63,7 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
               </div>
               <div v-if="!messages.length && !fetchingHistory && !history.isError.value" class="py-12 text-center">
                 <h3 class="text-xl font-semibold tracking-tight">What can I help with?</h3>
-                <p class="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">Ask Mail Butler in your own words. Turn on “Allow agent to use my email” in Gmail settings to let it carry out email requests without further approval.</p>
+                <p class="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">Ask Mail Butler in your own words.</p>
               </div>
               <MessageScrollerItem v-for="message in messages" :key="message.id" :message-id="message.id" :scroll-anchor="message.role === 'user'">
                 <ChatTranscriptMessage :message="message" :streaming="busy && message.role === 'assistant'" />
@@ -78,7 +76,7 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
                   <TraceTitle :aria-busy="item.status === 'running' && busy" :aria-label="item.status === 'running' && busy ? `Running ${item.name}` : undefined"><Skeleton v-if="item.status === 'running' && busy" class="h-4 w-48" /><span v-else>{{ item.name }} · {{ item.status === 'running' ? 'Outcome not confirmed' : item.status === 'failed' ? 'Step failed' : 'Step finished' }}</span></TraceTitle>
                 </TraceLine>
               </Trace>
-              <ChatDecisionCard v-if="pending" :pending="pending" :disabled="busy || deleting || needsAiKey || emailBlocked || liveEmailBlocked || emailState === 'checking' || emailState === 'unavailable'" :processing="busy" @decide="chat.decide" />
+              <ChatDecisionCard v-if="pending" :pending="pending" :disabled="busy || deleting || needsAiKey" :processing="busy" @decide="chat.decide" />
               <div v-if="downloads.length" class="space-y-2">
                 <p class="text-xs text-muted-foreground">Private download links. Email analysis follows your email access setting. Links are not restored from history.</p>
                 <a v-for="(file, index) in downloads" :key="index" :href="file.downloadUrl" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="flex items-center gap-2 text-sm underline underline-offset-4"><ArrowDown class="size-4" aria-hidden="true" />{{ file.fileName }}</a>
@@ -94,23 +92,6 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
         </MessageScroller>
       </MessageScrollerProvider>
       <div class="mx-auto mt-auto w-full max-w-3xl px-4 pb-4 sm:px-6">
-        <p role="status" aria-live="polite" class="text-sm text-muted-foreground">
-          <template v-if="emailState === 'mismatch'">This conversation belongs to a different Gmail mailbox. Reconnect the original mailbox in Gmail settings, or start a new chat with the connected account. Mailbox labels cannot restore its identity. Saved messages remain readable; nothing will be replayed.
-            <Button as-child variant="link" size="sm" class="px-0"><RouterLink :to="{ name: 'settings-gmail' }">Gmail settings</RouterLink></Button>
-            <Button variant="link" size="sm" @click="chat.newChat">Start a new chat</Button>
-          </template>
-          <template v-else-if="emailBlocked">Saved messages remain readable. Enable email access to continue this conversation with AI.
-            <Button as-child variant="link" size="sm" class="px-0"><RouterLink :to="{ name: 'settings-gmail' }">Gmail settings</RouterLink></Button>
-          </template>
-          <template v-else-if="emailState === 'disconnected'">This conversation’s original Gmail connection is disconnected. You can discuss saved messages with AI while email access is on, but cannot fetch new mail or perform email actions.
-            <Button as-child variant="link" size="sm" class="px-0"><RouterLink :to="{ name: 'settings-gmail' }">Reconnect original Gmail</RouterLink></Button>
-          </template>
-          <template v-else-if="emailState === 'checking' || emailState === 'unavailable'">{{ emailState === 'checking' ? 'This conversation’s Gmail connection is being checked.' : 'This conversation’s Gmail connection could not be verified.' }} Saved messages remain readable. With email access on, AI can discuss saved content only; no live email actions.
-            <Button as-child variant="link" size="sm" class="px-0"><RouterLink :to="{ name: 'settings-gmail' }">Gmail settings</RouterLink></Button>
-            <Button variant="link" size="sm" :disabled="busy || history.isFetching.value" @click="chat.refresh">Check conversation again</Button>
-          </template>
-          <template v-else-if="emailState === 'available'">Original Gmail scope verified. Email tools use only this conversation’s saved mailboxes; linking another mailbox does not expand its scope.</template>
-        </p>
         <p id="chat-key-status" role="status" aria-live="polite" class="text-sm text-muted-foreground">
           <template v-if="needsAiKey">Chat paused. Add or replace your OpenRouter key to continue. History stays readable.
             <Button as-child variant="link" size="sm" class="px-0"><RouterLink :to="{ name: 'settings-openrouter' }">Open key settings</RouterLink></Button>
