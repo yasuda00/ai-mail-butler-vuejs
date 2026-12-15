@@ -38,7 +38,7 @@ function saveKey() {
         <label for="openrouter-key" class="block text-sm font-medium">API key</label>
         <Input id="openrouter-key" v-model="secret" type="password" autocomplete="off" autocapitalize="none"
           :spellcheck="false" :placeholder="`Enter your ${label} API key`" :disabled="busy" required
-          :pattern="gemini ? '[A-Za-z0-9_\\-]{16,256}' : 'sk-or-[A-Za-z0-9_\\-]{16,200}'" :maxlength="gemini ? 256 : 206" aria-describedby="openrouter-help" />
+          :pattern="gemini ? '[A-Za-z0-9_.\\-]{16,256}' : 'sk-or-[A-Za-z0-9_\\-]{16,200}'" :maxlength="gemini ? 256 : 206" aria-describedby="openrouter-help" />
         <p v-if="gemini" id="openrouter-help" class="text-sm text-muted-foreground">
           When selected, Gemini can receive Gmail content and chat history. Charges depend on your Google project’s billing tier.
         </p>
