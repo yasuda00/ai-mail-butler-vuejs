@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Message, MessageContent } from '@/components/ui/message'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import type { ChatMessage } from '@/lib/chat-api'
 import { renderChatMarkdown } from '@/lib/chat-markdown'
 
@@ -40,8 +41,14 @@ onBeforeUnmount(cancelRender)
     <MessageContent class="min-w-0">
       <span class="sr-only">{{ message.role === 'user' ? 'You' : 'Mail Butler' }}</span>
       <Bubble v-if="message.role === 'user'" align="end" variant="muted"><BubbleContent class="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{{ text }}</BubbleContent></Bubble>
-      <div v-else-if="streaming && !displayText" role="status" aria-busy="true" aria-label="Generating assistant reply" class="w-64 max-w-full space-y-3 py-2"><Skeleton class="h-4 w-full" /><Skeleton class="h-4 w-3/4" /></div>
-      <div v-else class="chat-markdown min-w-0 text-sm leading-7 break-words [overflow-wrap:anywhere]" v-html="formattedText" />
+      <template v-else>
+        <Collapsible v-if="message.reasoning" default-open class="mb-2 min-w-0 text-sm text-muted-foreground">
+          <CollapsibleTrigger class="font-medium underline-offset-4 hover:underline">Model reasoning</CollapsibleTrigger>
+          <CollapsibleContent class="mt-2 border-s-2 ps-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{{ message.reasoning }}</CollapsibleContent>
+        </Collapsible>
+        <div v-if="streaming && !displayText && !message.reasoning" role="status" aria-busy="true" aria-label="Generating assistant reply" class="w-64 max-w-full space-y-3 py-2"><Skeleton class="h-4 w-full" /><Skeleton class="h-4 w-3/4" /></div>
+        <div v-else-if="displayText" class="chat-markdown min-w-0 text-sm leading-7 break-words [overflow-wrap:anywhere]" v-html="formattedText" />
+      </template>
     </MessageContent>
   </Message>
 </template>

@@ -175,6 +175,9 @@ export function useMailButlerChat() {
           if (event.type === 'text') {
             assistant.parts[0]!.text += event.text
             return
+          } else if (event.type === 'reasoning') {
+            assistant.reasoning = (assistant.reasoning ?? '') + event.text
+            return
           } else if (event.type === 'tool') {
             chatRun.activity = [...chatRun.activity.filter(item => item.id !== event.id), { id: event.id, name: event.name, status: event.status }]
           } else if (event.type === 'paused') {

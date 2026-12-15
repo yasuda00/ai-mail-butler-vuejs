@@ -154,13 +154,14 @@ export function parseChatPending(value: unknown): ChatPending {
     return { accountId: string(m.accountId), available: boolean(m.available), ...(m.email === undefined ? {} : { email: string(m.email) }) }
   }) } }
 }
-export type ChatEvent = ChatPending | { type: 'text'; text: string } | { type: 'tool'; id: string; name: string; status: 'running' | 'completed' | 'failed' } |
+export type ChatEvent = ChatPending | { type: 'text' | 'reasoning'; text: string } | { type: 'tool'; id: string; name: string; status: 'running' | 'completed' | 'failed' } |
   { type: 'attachment'; fileName: string; downloadUrl: string } | { type: 'decision_accepted'; id: string; writeDispatched: boolean } |
   { type: 'done'; truncated: boolean } | { type: 'error'; message: string; code?: ChatErrorCode }
 export function parseChatEvent(value: unknown): ChatEvent {
   const v = object(value)
   switch (v.type) {
-    case 'text': return { type: v.type, text: string(v.text) }
+    case 'text':
+    case 'reasoning': return { type: v.type, text: string(v.text) }
     case 'tool':
       if (!['running', 'completed', 'failed'].includes(string(v.status))) return invalid()
       return { type: v.type, id: string(v.id), name: string(v.name), status: v.status as 'running' | 'completed' | 'failed' }
@@ -183,7 +184,7 @@ export function parseChatEvent(value: unknown): ChatEvent {
   }
 }
 export type ChatThread = { threadId: string | null; title: string; createdAt: string; updatedAt: string; canResume: boolean }
-export type ChatMessage = { id: string; role: 'user' | 'assistant'; createdAt: string; parts: { type: 'text'; text: string }[] }
+export type ChatMessage = { id: string; role: 'user' | 'assistant'; createdAt: string; parts: { type: 'text'; text: string }[]; reasoning?: string }
 export type ChatPage = { page: number; perPage: number; total: number; hasMore: boolean }
 export type ChatThreadList = ChatPage & { threads: ChatThread[] }
 export type ChatHistory = ChatPage & { thread: ChatThread; messages: ChatMessage[]; pending: ChatPending | null; emailState?: 'available' | 'disconnected' | 'access-required' | 'mismatch' | 'checking' | 'unavailable' | null }
