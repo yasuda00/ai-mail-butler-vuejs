@@ -30,7 +30,7 @@ const ChatDecisionCard = defineAsyncComponent({
   delay: 0, timeout: 30000, suspensible: false,
 })
 const chat = useChatContext()
-const { threadId, draft, status, error, requiresNewChat, needsAiKey, pending, messages, history, activity, downloads, outcome, busy, blocked, deleting } = chat
+const { threadId, draft, status, error, requiresNewChat, needsAiKey, provider, pending, messages, history, activity, downloads, outcome, busy, blocked, deleting } = chat
 const modelReady = shallowRef(false)
 
 const historyError = computed(() => history.error.value instanceof Error ? history.error.value.message : 'Conversation could not be loaded. Refresh or start a new chat.')
@@ -91,13 +91,14 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
       </MessageScrollerProvider>
       <div class="mx-auto mt-auto w-full max-w-3xl px-4 pb-4 sm:px-6">
         <p id="chat-key-status" role="status" aria-live="polite" class="text-sm text-muted-foreground">
-          <template v-if="needsAiKey">Chat paused. Add or replace your OpenRouter key to continue. History stays readable.
-            <Button as-child variant="link" size="sm" class="px-0"><RouterLink :to="{ name: 'settings-openrouter' }">Open key settings</RouterLink></Button>
+          <template v-if="needsAiKey">Add or replace your {{ provider === 'gemini' ? 'Gemini' : 'OpenRouter' }} key to continue. History stays readable.
+            <Button as-child variant="link" size="sm" class="px-0"><RouterLink :to="{ name: provider === 'gemini' ? 'settings-gemini' : 'settings-openrouter' }">Open key settings</RouterLink></Button>
           </template>
+
         </p>
         <ChatComposer :key="threadId" v-model="draft" :disabled="blocked || !modelReady" :needs-ai-key="needsAiKey" :streaming="busy" @send="chat.send" @stop="chat.stop">
           <template #model>
-            <ChatModelPicker :disabled="busy || Boolean(pending)" @ready="modelReady = $event" />
+            <ChatModelPicker v-model:provider="provider" :disabled="busy || Boolean(pending)" @ready="modelReady = $event" />
           </template>
         </ChatComposer>
 

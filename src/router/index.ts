@@ -23,6 +23,7 @@ export const router = createRouter({
           redirect: { name: 'settings-openrouter' },
           children: [
             { path: 'openrouter', name: 'settings-openrouter', component: () => import('@/views/settings/OpenRouterSettingsView.vue') },
+            { path: 'gemini', name: 'settings-gemini', component: () => import('@/views/settings/OpenRouterSettingsView.vue'), props: { provider: 'gemini' } },
             { path: 'gmail', name: 'settings-gmail', component: () => import('@/views/settings/GmailSettingsView.vue') },
           ],
         },

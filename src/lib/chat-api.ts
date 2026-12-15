@@ -22,6 +22,11 @@ const messages = {
   gmail_reconnect_required: 'Reconnect Gmail before continuing.',
   gmail_review_stale: 'Mailbox review changed. Request a new review.',
   openrouter_key_required: 'Add your OpenRouter key in settings.',
+  gemini_key_required: 'Add your Gemini key in settings.',
+  gemini_key_rejected: 'Google rejected your Gemini key. Check settings.',
+
+  gemini_unavailable: 'Gemini is unavailable. Check your model, key, and quota.',
+
   openrouter_model_required: 'Select a model and endpoint first.',
   openrouter_route_ineligible: 'Select another eligible model endpoint.',
   openrouter_key_rejected: 'OpenRouter rejected your key. Check settings.',
@@ -252,7 +257,7 @@ export function deleteChatAttachment(id: string, signal: AbortSignal) {
   checkId(id)
   return json(`/attachments/${id}`, { method: 'DELETE', signal }, raw => object(raw).deleted === true ? { deleted: true as const } : invalid())
 }
-export type ChatRequest = { threadId: string; message: string; accountId?: string | null; attachmentIds?: string[] }
+export type ChatRequest = { threadId: string; message: string; provider?: 'gemini'; accountId?: string | null; attachmentIds?: string[] }
 export type ChatResumeRequest = { threadId: string; id: string; approve: boolean }
 export type ChatEventHandler = (event: ChatEvent) => void | Promise<void>
 export async function consumeChatStream(response: Response, signal: AbortSignal, onEvent: ChatEventHandler): Promise<void> {

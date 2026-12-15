@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useSession } from '@/stores/session'
 import { getSessionGeneration, queryClient } from '@/lib/query-client'
 import { ChatApiError, deleteChatThread, getChatHistory, getChatThreads, resumeChat, streamChat, type ChatEvent, type ChatMessage, type ChatPending } from '@/lib/chat-api'
-import { getOpenRouterStatus } from '@/lib/openrouter-api'
+import { getOpenRouterStatus, type AiProvider } from '@/lib/openrouter-api'
 
 
 export function useMailButlerChat() {
@@ -30,13 +30,16 @@ export function useMailButlerChat() {
   let revision = 0
   let disposed = false
   const scope = computed(() => session.value?.user.id)
+  const provider = shallowRef<AiProvider>('openrouter')
+  watch([scope, getSessionGeneration], () => { provider.value = 'openrouter' }, { flush: 'sync' })
   const aiStatus = useQuery(() => ({
-    queryKey: ['openrouter', 'status', scope.value],
-    queryFn: ({ signal }) => getOpenRouterStatus(signal),
+    queryKey: [provider.value, 'status', scope.value] as const,
+    queryFn: ({ queryKey, signal }) => getOpenRouterStatus(signal, queryKey[0]),
     // Model picker owns fetching; chat observes the same account-scoped truth.
     enabled: false,
   }))
   const needsAiKey = computed(() => aiStatus.data.value?.configured === false)
+
 
   const threads = useInfiniteQuery(() => ({
     queryKey: ['chat', 'threads', scope.value], initialPageParam: 0,
@@ -91,6 +94,7 @@ export function useMailButlerChat() {
     const generation = getSessionGeneration()
     const account = scope.value
     const runningThread = threadId.value
+    const requestedProvider = provider.value
     const current = () => !disposed && token === revision && generation === getSessionGeneration() && account === scope.value
     controller = new AbortController()
     const signal = controller.signal
@@ -131,8 +135,8 @@ export function useMailButlerChat() {
         error.value = signal.aborted ? 'Stopped receiving. Dispatched changes are not undone. Check Gmail before repeating an action.'
           : cause instanceof ChatApiError ? cause.message : 'Reply could not be confirmed. Check Gmail before repeating an approved change.'
         if (!signal.aborted && cause instanceof ChatApiError &&
-            (cause.code === 'openrouter_key_required' || cause.code === 'openrouter_key_rejected')) {
-          const key = ['openrouter', 'status', account]
+            ['openrouter_key_required', 'openrouter_key_rejected', 'gemini_key_required', 'gemini_key_rejected'].includes(cause.code)) {
+          const key = [requestedProvider, 'status', account]
           await queryClient.cancelQueries({ queryKey: key, exact: true })
           if (!current()) return
           queryClient.setQueryData(key, { configured: false, model: null, endpoint: null })
@@ -173,6 +177,7 @@ export function useMailButlerChat() {
 
   async function send(attachmentIds: string[]) {
     if (blocked.value || !draft.value.trim()) return
+    const modelRoute = provider.value === 'gemini' ? { provider: 'gemini' as const } : {}
     if (!threadId.value) {
       const text = draft.value
       await router.push({ name: 'chat-thread', params: { threadId: crypto.randomUUID() }, query: { new: '1' } })
@@ -186,7 +191,7 @@ export function useMailButlerChat() {
     // Removing the new-thread hint makes refresh request server history, never browser storage.
     void router.replace({ name: 'chat-thread', params: { threadId: threadId.value } })
     // Server owns mailbox provenance and current email capability.
-    await run((signal, receive) => streamChat({ threadId: threadId.value, message, ...(attachmentIds.length ? { attachmentIds } : {}) }, signal, receive))
+    await run((signal, receive) => streamChat({ threadId: threadId.value, message, ...modelRoute, ...(attachmentIds.length ? { attachmentIds } : {}) }, signal, receive))
   }
   async function decide(approve: boolean) {
     const card = pending.value
@@ -259,5 +264,5 @@ export function useMailButlerChat() {
   async function newChat() {
     await router.push({ name: 'chat-thread', params: { threadId: crypto.randomUUID() }, query: { new: '1' } })
   }
-  return { threadId, draft, status, error, requiresNewChat, needsAiKey, pending, messages, list, threads, history, activity, downloads, outcome, busy, blocked, canDelete, deleting, deleteError, deleteChat, send, decide, refresh, loadNextMessages, newChat, stop: () => controller?.abort() }
+  return { threadId, draft, status, error, requiresNewChat, needsAiKey, provider, pending, messages, list, threads, history, activity, downloads, outcome, busy, blocked, canDelete, deleting, deleteError, deleteChat, send, decide, refresh, loadNextMessages, newChat, stop: () => controller?.abort() }
 }
