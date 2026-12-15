@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, h, shallowRef } from 'vue'
-import { ArrowDown, CircleCheck, TriangleAlert } from '@lucide/vue'
+import { ArrowDown, TriangleAlert } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import ContentSkeleton from '@/components/loading/ContentSkeleton.vue'
@@ -35,6 +35,7 @@ const modelReady = shallowRef(false)
 
 const historyError = computed(() => history.error.value instanceof Error ? history.error.value.message : 'Conversation could not be loaded. Refresh or start a new chat.')
 const fetchingHistory = computed(() => Boolean(threadId.value && !messages.value.length && history.isFetching.value))
+const visibleActivity = computed(() => activity.value.filter(item => item.status !== 'completed'))
 const settledAnswer = computed(() => status.value === 'completed' || status.value === 'paused'
   ? messages.value.filter(message => message.role === 'assistant').at(-1)?.parts.map(part => part.text).join('') ?? '' : '')
 </script>
@@ -68,10 +69,10 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
                 <ChatTranscriptMessage :message="message" :streaming="busy && message.role === 'assistant'" />
               </MessageScrollerItem>
               <Button v-if="history.hasNextPage.value && !busy" variant="outline" size="sm" :disabled="history.isFetching.value || deleting" :aria-busy="history.isFetchingNextPage.value" aria-label="Load next messages" @click="chat.loadNextMessages"><Skeleton v-if="history.isFetchingNextPage.value" class="h-4 w-32" /><span v-else>Load next messages</span></Button>
-              <Trace v-if="activity.length">
-                <TraceLine v-for="item in activity" :key="item.id" :status="item.status === 'running' && busy ? 'running' : item.status === 'failed' ? 'error' : undefined">
-                  <TraceIcon><Skeleton v-if="item.status === 'running' && busy" class="size-4 rounded-full" /><TriangleAlert v-else-if="item.status === 'failed'" /><CircleCheck v-else /></TraceIcon>
-                  <TraceTitle :aria-busy="item.status === 'running' && busy" :aria-label="item.status === 'running' && busy ? `Running ${item.name}` : undefined"><Skeleton v-if="item.status === 'running' && busy" class="h-4 w-48" /><span v-else>{{ item.name }} · {{ item.status === 'running' ? 'Outcome not confirmed' : item.status === 'failed' ? 'Step failed' : 'Step finished' }}</span></TraceTitle>
+              <Trace v-if="visibleActivity.length">
+                <TraceLine v-for="item in visibleActivity" :key="item.id" :status="item.status === 'running' && busy ? 'running' : 'error'">
+                  <TraceIcon v-if="item.status !== 'running' || !busy"><TriangleAlert /></TraceIcon>
+                  <TraceTitle>{{ item.name }} · {{ item.status === 'running' ? (busy ? 'Running' : 'Outcome not confirmed') : 'Step failed' }}</TraceTitle>
                 </TraceLine>
               </Trace>
               <ChatDecisionCard v-if="pending" :pending="pending" :disabled="busy || deleting || needsAiKey" :processing="busy" @decide="chat.decide" />
@@ -79,8 +80,7 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
                 <p class="text-xs text-muted-foreground">Private download links. Email analysis follows your email access setting. Links are not restored from history.</p>
                 <a v-for="(file, index) in downloads" :key="index" :href="file.downloadUrl" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="flex items-center gap-2 text-sm underline underline-offset-4"><ArrowDown class="size-4" aria-hidden="true" />{{ file.fileName }}</a>
               </div>
-              <div v-if="busy" role="status" aria-busy="true" aria-label="Receiving reply"><Skeleton class="h-4 w-32" /></div>
-              <p role="status" aria-live="polite" class="text-sm text-muted-foreground">{{ status === 'paused' ? 'Waiting for your decision.' : status === 'stopped' ? 'Reply stopped.' : status === 'completed' ? 'Reply completed.' : '' }}</p>
+              <p role="status" aria-live="polite" class="text-sm text-muted-foreground">{{ status === 'paused' ? 'Waiting for your decision.' : status === 'stopped' ? 'Reply stopped.' : '' }}</p>
               <p v-if="outcome" class="text-sm text-muted-foreground">{{ outcome }}</p>
               <p role="alert" class="text-sm text-destructive">{{ error }}</p>
               <Button v-if="requiresNewChat && !history.isError.value" variant="outline" size="sm" @click="chat.newChat">Start a new chat</Button>
