@@ -5,7 +5,7 @@ import { getSessionGeneration } from '@/lib/query-client'
 import { useSession } from '@/stores/session'
 
 export type StagedAttachment = {
-  id: string; fileName: string; mimeType: string; size: number; sha256: string; expiresAt: number
+  id: string; fileName: string; mimeType: string; size: number; sha256: string
 }
 type Upload = {
   key: string; fileName: string; state: 'uploading' | 'ready' | 'removing' | 'error'
@@ -18,11 +18,10 @@ function manifest(value: unknown): StagedAttachment {
   const m = value as Partial<StagedAttachment> | null
   if (!m || typeof m.id !== 'string' || !uuid.test(m.id) || typeof m.fileName !== 'string' ||
       typeof m.mimeType !== 'string' || !Number.isSafeInteger(m.size) || m.size! <= 0 ||
-      typeof m.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(m.sha256) ||
-      typeof m.expiresAt !== 'number' || !Number.isFinite(m.expiresAt) || m.expiresAt <= Date.now()) {
+      typeof m.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(m.sha256)) {
     throw new Error('Invalid attachment response. Remove this file and upload it again.')
   }
-  return { id: m.id, fileName: m.fileName, mimeType: m.mimeType, size: m.size!, sha256: m.sha256, expiresAt: m.expiresAt }
+  return { id: m.id, fileName: m.fileName, mimeType: m.mimeType, size: m.size!, sha256: m.sha256 }
 }
 
 export function useChatAttachments() {
@@ -61,7 +60,7 @@ export function useChatAttachments() {
         const response = await apiRequest(path, {
           method: 'POST', body: file,
           headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) },
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)]),
+          signal: controller.signal,
         })
         const data: unknown = await response.json().catch(() => null)
         if (!current()) return
@@ -86,9 +85,8 @@ export function useChatAttachments() {
     if (!session.value || disposed) return
     error.value = ''
     for (const file of Array.from(selected)) {
-      if (files.value.length >= 10) { error.value = 'Use up to ten attachments per message.'; break }
-      if (!file.size || !file.name || file.name.length > 180 || /[\x00-\x1f\x7f/\\]/.test(file.name)) {
-        error.value = 'Choose a non-empty file with a plain filename (up to 180 characters).'
+      if (!file.size || !file.name || /[\x00-\x1f\x7f/\\]/.test(file.name)) {
+        error.value = 'Choose a non-empty file with a plain filename.'
         continue
       }
       const key = crypto.randomUUID()
@@ -117,7 +115,7 @@ export function useChatAttachments() {
       entry.error = undefined
       try {
         const response = await apiRequest(`${path}/${encodeURIComponent(entry.manifest.id)}`, {
-          method: 'DELETE', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]),
+          method: 'DELETE', signal: controller.signal,
         })
         const data = await response.json().catch(() => null)
         if (!current()) return
@@ -132,10 +130,7 @@ export function useChatAttachments() {
 
   function attachmentIds(): string[] | null {
     if (blocked.value) return null
-    if (files.value.some(f => !f.manifest || f.manifest.expiresAt <= Date.now())) {
-      error.value = 'An attachment expired. Remove it and upload it again.'
-      return null
-    }
+    if (files.value.some(f => !f.manifest)) return null
     return files.value.map(f => f.manifest!.id)
   }
 

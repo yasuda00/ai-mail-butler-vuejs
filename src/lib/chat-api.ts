@@ -35,8 +35,8 @@ const messages = {
   key_storage_unconfigured: 'Server key storage is not configured.',
   origin_not_allowed: 'App origin does not match server configuration.',
   json_required: 'Server requires a JSON request.',
-  attachment_unavailable: 'Attachment expired or is unavailable. Upload it again for a new review.',
-  attachment_size: 'Attachment is empty or exceeds the server byte limit.',
+  attachment_unavailable: 'Attachment is unavailable. Upload it again.',
+  attachment_size: 'Attachment is empty.',
   attachment_total_size: 'Combined attachments exceed the server byte limit.',
   attachment_type: 'Attachment type is not supported.',
   attachment_type_mismatch: 'Attachment bytes do not match its MIME type.',
@@ -73,11 +73,11 @@ function date(value: unknown): string {
   const text = string(value)
   return /^\d{4}-\d{2}-\d{2}T/.test(text) && Number.isFinite(Date.parse(text)) ? text : invalid()
 }
-export type AttachmentManifest = { id: string; fileName: string; mimeType: string; size: number; sha256: string; expiresAt: number }
+export type AttachmentManifest = { id: string; fileName: string; mimeType: string; size: number; sha256: string }
 export function parseAttachmentManifest(value: unknown): AttachmentManifest {
   const v = object(value), sha256 = string(v.sha256)
   if (!/^[a-f0-9]{64}$/.test(sha256)) return invalid()
-  return { id: uuid(v.id), fileName: string(v.fileName), mimeType: string(v.mimeType), size: integer(v.size, 1), sha256, expiresAt: integer(v.expiresAt, 1) }
+  return { id: uuid(v.id), fileName: string(v.fileName), mimeType: string(v.mimeType), size: integer(v.size, 1), sha256 }
 }
 export type ChatModel = { model: string; name: string; endpoint: string; pricing: { prompt: string; completion: string; request?: string } }
 function price(value: unknown): string {
@@ -313,7 +313,7 @@ async function postStream(path: string, input: ChatRequest | ChatResumeRequest, 
 }
 export function streamChat(input: ChatRequest, signal: AbortSignal, onEvent: ChatEventHandler) {
   checkId(input.threadId)
-  if (!input.message.trim() || (input.attachmentIds && (input.attachmentIds.length > 10 || new Set(input.attachmentIds).size !== input.attachmentIds.length || !input.attachmentIds.every(isPublicChatId)))) throw new ChatApiError('invalid_input')
+  if (!input.message.trim() || (input.attachmentIds && (new Set(input.attachmentIds).size !== input.attachmentIds.length || !input.attachmentIds.every(isPublicChatId)))) throw new ChatApiError('invalid_input')
   return postStream('/chat', { threadId: input.threadId, message: input.message, provider: input.provider, ...(input.accountId === undefined ? {} : { accountId: input.accountId }), ...(input.attachmentIds === undefined ? {} : { attachmentIds: input.attachmentIds }) }, signal, onEvent)
 }
 export function resumeChat(input: ChatResumeRequest, signal: AbortSignal, onEvent: ChatEventHandler) {

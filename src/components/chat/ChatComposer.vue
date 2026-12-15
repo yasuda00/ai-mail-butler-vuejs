@@ -67,7 +67,7 @@ defineExpose({ sent: attachments.sent })
       <InputGroupTextarea :id="id" v-model="text" rows="3" :disabled="disabled || streaming" :aria-describedby="`${id}-error${needsAiKey ? ' chat-key-status' : ''}`" :placeholder="needsAiKey ? 'Add an API key to continue…' : 'Ask your mail butler…'" class="max-h-64 min-h-24 p-3 text-base md:text-sm" @keydown="keydown" @compositionstart="composing = true" @compositionend="composing = false" />
       <InputGroupAddon align="block-end" class="flex-wrap items-start gap-2">
         <input ref="fileInput" type="file" multiple class="sr-only" tabindex="-1" aria-label="Choose attachments" :disabled="disabled || streaming" @change="selectFiles" />
-        <InputGroupButton type="button" variant="outline" size="icon-sm" class="rounded-full" aria-label="Attach files" :disabled="disabled || streaming || files.length >= 10" @click="fileInput?.click()">
+        <InputGroupButton type="button" variant="outline" size="icon-sm" class="rounded-full" aria-label="Attach files" :disabled="disabled || streaming" @click="fileInput?.click()">
           <PaperclipIcon aria-hidden="true" />
         </InputGroupButton>
         <div class="min-w-0 flex-1"><slot name="model" /></div>
