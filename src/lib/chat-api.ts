@@ -165,7 +165,10 @@ export function parseChatEvent(value: unknown): ChatEvent {
       const downloadUrl = string(v.downloadUrl)
       let url: URL
       try { url = new URL(downloadUrl) } catch { return invalid() }
-      if (url.protocol !== 'https:' || url.username || url.password || url.port || !/^(?:[a-z0-9.-]+\.)?s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/.test(url.hostname)) return invalid()
+      if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash ||
+          !(/^(?:[a-z0-9.-]+\.)?s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/.test(url.hostname) ||
+            (/^(?:[a-z0-9-]+\.)?[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/.test(url.hostname) &&
+              /^[a-f0-9]{64}$/.test(url.searchParams.get('X-Amz-Signature') ?? '')))) return invalid()
       return { type: v.type, fileName: string(v.fileName), downloadUrl }
     }
     case 'paused': return parseChatPending(v)
