@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useNow } from '@vueuse/core'
+import { useIntervalFn, useNow } from '@vueuse/core'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ShieldCheck } from '@lucide/vue'
@@ -9,7 +9,7 @@ import { chatReview, type ReviewPending } from '@/lib/chat-review'
 
 const props = defineProps<{ pending: ReviewPending; disabled: boolean; processing?: boolean }>()
 const emit = defineEmits<{ decide: [approve: boolean] }>()
-const now = useNow()
+const now = useNow({ scheduler: update => useIntervalFn(update, 1000) })
 const review = computed(() => chatReview(props.pending))
 const expired = computed(() => !Number.isFinite(props.pending.expiresAt) || now.value.getTime() >= props.pending.expiresAt)
 const expiryLabel = computed(() => Number.isFinite(props.pending.expiresAt)

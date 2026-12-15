@@ -406,6 +406,7 @@ function createEngine(props: MessageScrollerProviderProps) {
   let prependRestore: PrependRestore | null = null
   let pendingScrollToMessage: PendingScrollToMessage | null = null
   let stateFrame: number | null = null
+  let captureScrollAnchor = false
   let visibilityFrame: number | null = null
   let pendingScrollFrame: number | null = null
   let autoscrollingTimeout: number | null = null
@@ -469,6 +470,11 @@ function createEngine(props: MessageScrollerProviderProps) {
       stateFrame = window.requestAnimationFrame(() => {
         stateFrame = null
         commitScrollState()
+        if (captureScrollAnchor) {
+          captureScrollAnchor = false
+          if (preserveScrollOnPrepend)
+            capturePrependAnchor()
+        }
       })
     }
   }
@@ -913,9 +919,9 @@ function createEngine(props: MessageScrollerProviderProps) {
   }
 
   function syncAfterScroll() {
-    commitScrollState()
+    captureScrollAnchor = true
+    scheduleStateCommit()
     scheduleVisibilitySync()
-    capturePrependAnchor()
   }
 
   function onAutoScrollChange() {

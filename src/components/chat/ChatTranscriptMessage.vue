@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, shallowRef, watch } from 'vue'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Message, MessageContent } from '@/components/ui/message'
 import { Bubble, BubbleContent } from '@/components/ui/bubble'
@@ -8,7 +8,31 @@ import { renderChatMarkdown } from '@/lib/chat-markdown'
 
 const { message, streaming = false } = defineProps<{ message: ChatMessage; streaming?: boolean }>()
 const text = computed(() => message.parts.map(part => part.text).join(''))
-const formattedText = computed(() => renderChatMarkdown(text.value))
+const streamedText = shallowRef(text.value)
+const displayText = computed(() => streaming ? streamedText.value : text.value)
+const formattedText = computed(() => renderChatMarkdown(displayText.value))
+let renderTimer: ReturnType<typeof setTimeout> | null = null
+
+function cancelRender() {
+  if (renderTimer !== null) {
+    clearTimeout(renderTimer)
+    renderTimer = null
+  }
+}
+
+watch([text, () => streaming], ([value, isStreaming]) => {
+  if (!isStreaming || !streamedText.value) {
+    cancelRender()
+    streamedText.value = value
+  }
+  else if (renderTimer === null && value !== streamedText.value) {
+    renderTimer = setTimeout(() => {
+      renderTimer = null
+      streamedText.value = text.value
+    }, 100)
+  }
+})
+onBeforeUnmount(cancelRender)
 </script>
 
 <template>
@@ -16,7 +40,7 @@ const formattedText = computed(() => renderChatMarkdown(text.value))
     <MessageContent class="min-w-0">
       <span class="sr-only">{{ message.role === 'user' ? 'You' : 'Mail Butler' }}</span>
       <Bubble v-if="message.role === 'user'" align="end" variant="muted"><BubbleContent class="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{{ text }}</BubbleContent></Bubble>
-      <div v-else-if="streaming && !text" role="status" aria-busy="true" aria-label="Generating assistant reply" class="w-64 max-w-full space-y-3 py-2"><Skeleton class="h-4 w-full" /><Skeleton class="h-4 w-3/4" /></div>
+      <div v-else-if="streaming && !displayText" role="status" aria-busy="true" aria-label="Generating assistant reply" class="w-64 max-w-full space-y-3 py-2"><Skeleton class="h-4 w-full" /><Skeleton class="h-4 w-3/4" /></div>
       <div v-else class="chat-markdown min-w-0 text-sm leading-7 break-words [overflow-wrap:anywhere]" v-html="formattedText" />
     </MessageContent>
   </Message>
