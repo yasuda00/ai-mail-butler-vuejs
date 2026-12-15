@@ -34,14 +34,15 @@ watch(() => [getSessionGeneration(), session.value?.user.id], () => {
   open.value = false
 }, { flush: 'sync' })
 watch(() => props.disabled, value => { if (value) open.value = false })
-const status = useQuery(() => ({
-  queryKey: statusKey.value, queryFn: ({ signal }) => getOpenRouterStatus(signal),
-  enabled: Boolean(session.value), retry: false, networkMode: 'always', refetchOnReconnect: false,
-}))
-const gemini = useQuery(() => ({
-  queryKey: ['gemini', 'status', session.value?.user.id], queryFn: ({ signal }) => getOpenRouterStatus(signal, 'gemini'),
-  enabled: Boolean(session.value), retry: false, networkMode: 'always', refetchOnReconnect: false, refetchOnMount: 'always',
-}))
+function useProviderStatus(provider: AiProvider) {
+  return useQuery(() => ({
+    queryKey: [provider, 'status', session.value?.user.id] as const,
+    queryFn: ({ signal }) => getOpenRouterStatus(signal, provider),
+    enabled: Boolean(session.value), retry: false, networkMode: 'always', refetchOnReconnect: false,
+  }))
+}
+const status = useProviderStatus('openrouter')
+const gemini = useProviderStatus('gemini')
 function validPrice(value: unknown): value is string {
   return typeof value === 'string' && /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Number(value))
 }
