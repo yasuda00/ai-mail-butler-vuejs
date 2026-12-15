@@ -18,7 +18,7 @@ const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
 const composing = shallowRef(false)
 const id = useId()
 const canSend = computed(() => Boolean(session.value && !props.disabled && !props.streaming &&
-  !blocked.value && text.value.trim().length > 0 && text.value.trim().length <= 4_000))
+  !blocked.value && text.value.trim().length > 0))
 watch(() => [getSessionGeneration(), session.value?.user.id], () => {
   text.value = ''
   composing.value = false
@@ -64,7 +64,7 @@ defineExpose({ sent: attachments.sent })
         </Attachment>
       </InputGroupAddon>
       <label :for="id" class="sr-only">Message</label>
-      <InputGroupTextarea :id="id" v-model="text" rows="3" maxlength="4000" :disabled="disabled || streaming" :aria-describedby="`${id}-error${needsAiKey ? ' chat-key-status' : ''}`" :placeholder="needsAiKey ? 'Add an API key to continue…' : 'Ask your mail butler…'" class="max-h-64 min-h-24 p-3 text-base md:text-sm" @keydown="keydown" @compositionstart="composing = true" @compositionend="composing = false" />
+      <InputGroupTextarea :id="id" v-model="text" rows="3" :disabled="disabled || streaming" :aria-describedby="`${id}-error${needsAiKey ? ' chat-key-status' : ''}`" :placeholder="needsAiKey ? 'Add an API key to continue…' : 'Ask your mail butler…'" class="max-h-64 min-h-24 p-3 text-base md:text-sm" @keydown="keydown" @compositionstart="composing = true" @compositionend="composing = false" />
       <InputGroupAddon align="block-end" class="flex-wrap items-start gap-2">
         <input ref="fileInput" type="file" multiple class="sr-only" tabindex="-1" aria-label="Choose attachments" :disabled="disabled || streaming" @change="selectFiles" />
         <InputGroupButton type="button" variant="outline" size="icon-sm" class="rounded-full" aria-label="Attach files" :disabled="disabled || streaming || files.length >= 10" @click="fileInput?.click()">

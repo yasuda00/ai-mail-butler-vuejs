@@ -313,7 +313,7 @@ async function postStream(path: string, input: ChatRequest | ChatResumeRequest, 
 }
 export function streamChat(input: ChatRequest, signal: AbortSignal, onEvent: ChatEventHandler) {
   checkId(input.threadId)
-  if (!input.message.trim() || input.message.trim().length > 4000 || (input.attachmentIds && (input.attachmentIds.length > 10 || new Set(input.attachmentIds).size !== input.attachmentIds.length || !input.attachmentIds.every(isPublicChatId)))) throw new ChatApiError('invalid_input')
+  if (!input.message.trim() || (input.attachmentIds && (input.attachmentIds.length > 10 || new Set(input.attachmentIds).size !== input.attachmentIds.length || !input.attachmentIds.every(isPublicChatId)))) throw new ChatApiError('invalid_input')
   return postStream('/chat', { threadId: input.threadId, message: input.message, provider: input.provider, ...(input.accountId === undefined ? {} : { accountId: input.accountId }), ...(input.attachmentIds === undefined ? {} : { attachmentIds: input.attachmentIds }) }, signal, onEvent)
 }
 export function resumeChat(input: ChatResumeRequest, signal: AbortSignal, onEvent: ChatEventHandler) {
