@@ -3,26 +3,13 @@ import { computed, onScopeDispose, readonly, ref, shallowRef, watch } from 'vue'
 import { apiRequest } from '@/lib/api'
 import { getSessionGeneration } from '@/lib/query-client'
 import { useSession } from '@/stores/session'
+import { parseAttachmentManifest, type AttachmentManifest } from '@/lib/chat-api'
 
-export type StagedAttachment = {
-  id: string; fileName: string; mimeType: string; size: number; sha256: string
-}
 type Upload = {
   key: string; fileName: string; state: 'uploading' | 'ready' | 'removing' | 'error'
-  manifest?: StagedAttachment; error?: string
+  manifest?: AttachmentManifest; error?: string
 }
 const path = '/api/mail-butler/attachments'
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-
-function manifest(value: unknown): StagedAttachment {
-  const m = value as Partial<StagedAttachment> | null
-  if (!m || typeof m.id !== 'string' || !uuid.test(m.id) || typeof m.fileName !== 'string' ||
-      typeof m.mimeType !== 'string' || !Number.isSafeInteger(m.size) || m.size! <= 0 ||
-      typeof m.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(m.sha256)) {
-    throw new Error('Invalid attachment response. Remove this file and upload it again.')
-  }
-  return { id: m.id, fileName: m.fileName, mimeType: m.mimeType, size: m.size!, sha256: m.sha256 }
-}
 
 export function useChatAttachments() {
   const session = useSession()
@@ -68,7 +55,9 @@ export function useChatAttachments() {
           ? 'File exceeds the server size limit. Choose a smaller file.'
           : response.status === 415 ? 'File type is unsupported or does not match its contents.'
             : 'Upload could not be confirmed. Remove the file before trying again.')
-        const result = manifest(data)
+        let result: AttachmentManifest
+        try { result = parseAttachmentManifest(data) }
+        catch { throw new Error('Invalid attachment response. Remove this file and upload it again.') }
         const entry = files.value.find(f => f.key === key)
         if (entry) { entry.manifest = result; entry.fileName = result.fileName; entry.state = 'ready' }
       } catch (cause) {

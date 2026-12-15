@@ -75,9 +75,10 @@ function date(value: unknown): string {
 }
 export type AttachmentManifest = { id: string; fileName: string; mimeType: string; size: number; sha256: string }
 export function parseAttachmentManifest(value: unknown): AttachmentManifest {
-  const v = object(value), sha256 = string(v.sha256)
+  const v = object(value), id = string(v.id), sha256 = string(v.sha256)
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) return invalid()
   if (!/^[a-f0-9]{64}$/.test(sha256)) return invalid()
-  return { id: uuid(v.id), fileName: string(v.fileName), mimeType: string(v.mimeType), size: integer(v.size, 1), sha256 }
+  return { id, fileName: string(v.fileName), mimeType: string(v.mimeType), size: integer(v.size, 1), sha256 }
 }
 export type ChatModel = { model: string; name: string; endpoint: string; pricing: { prompt: string; completion: string; request?: string } }
 function price(value: unknown): string {
@@ -87,7 +88,9 @@ function price(value: unknown): string {
 export function parseChatModels(value: unknown): ChatModel[] {
   return array(value, raw => {
     const v = object(raw), p = object(v.pricing)
-    return { model: string(v.model), name: string(v.name), endpoint: string(v.endpoint), pricing: {
+    const model = string(v.model), name = string(v.name), endpoint = string(v.endpoint)
+    if (!model || !endpoint) return invalid()
+    return { model, name, endpoint, pricing: {
       prompt: price(p.prompt), completion: price(p.completion), ...(p.request === undefined ? {} : { request: price(p.request) }),
     } }
   })
@@ -246,20 +249,10 @@ export async function deleteChatThread(threadId: string, signal: AbortSignal): P
   if (response.status !== 204) return invalid()
 }
 export function getChatModels(signal: AbortSignal) { return json('/openrouter/models', { signal }, parseChatModels) }
-export function selectChatModel(model: string, endpoint: string, signal: AbortSignal) {
-  return json('/openrouter/model', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, endpoint }), signal }, raw => {
-    const v = object(raw)
-    return { configured: boolean(v.configured), model: v.model === null ? null : string(v.model), endpoint: v.endpoint === null ? null : string(v.endpoint) }
-  })
+export async function selectChatModel(model: string, endpoint: string, signal: AbortSignal): Promise<void> {
+  await checked('/openrouter/model', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, endpoint }), signal })
 }
-export function uploadChatAttachment(file: File, signal: AbortSignal) {
-  return json('/attachments', { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) }, body: file, signal }, parseAttachmentManifest)
-}
-export function getChatAttachment(id: string, signal: AbortSignal) { checkId(id); return json(`/attachments/${id}`, { signal }, parseAttachmentManifest) }
-export function deleteChatAttachment(id: string, signal: AbortSignal) {
-  checkId(id)
-  return json(`/attachments/${id}`, { method: 'DELETE', signal }, raw => object(raw).deleted === true ? { deleted: true as const } : invalid())
-}
+
 export type ChatRequest = { threadId: string; message: string; provider?: 'gemini'; accountId?: string | null; attachmentIds?: string[] }
 export type ChatResumeRequest = { threadId: string; id: string; approve: boolean }
 export type ChatEventHandler = (event: ChatEvent) => void | Promise<void>

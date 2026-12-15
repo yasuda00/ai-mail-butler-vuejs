@@ -1,22 +1,18 @@
 import { useIsMutating, useMutation, useQuery } from '@tanstack/vue-query'
 import { computed, shallowRef } from 'vue'
-import { getOpenRouterStatus, removeOpenRouterKey, saveOpenRouterKey, type AiProvider } from '@/lib/openrouter-api'
+import { providerStatusOptions, removeOpenRouterKey, saveOpenRouterKey, type AiProvider } from '@/lib/openrouter-api'
 import { getSessionGeneration, queryClient } from '@/lib/query-client'
 import { useSession } from '@/stores/session'
 
 export function useOpenRouterKey(provider: AiProvider = 'openrouter') {
   const session = useSession()
-  const key = computed(() => [provider, 'status', session.value?.user.id] as const)
+  const options = computed(() => providerStatusOptions(provider, session.value?.user.id))
   const writeKey = computed(() => [provider, 'change', session.value?.user.id] as const)
   const status = useQuery(() => ({
-    queryKey: key.value,
-    queryFn: ({ signal }) => getOpenRouterStatus(signal, provider),
+    ...options.value,
     enabled: Boolean(session.value),
     staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnReconnect: false,
-    retry: false,
-    networkMode: 'always',
+    refetchOnMount: 'always' as const,
   }))
   const error = shallowRef('')
   const writes = useIsMutating(computed(() => ({ mutationKey: writeKey.value, exact: true })))
@@ -35,7 +31,8 @@ export function useOpenRouterKey(provider: AiProvider = 'openrouter') {
   async function change(secret: string | null, saved?: () => void) {
     if (!canAct.value) return
     error.value = ''
-    const accountKey = key.value
+    const accountOptions = options.value
+    const accountKey = accountOptions.queryKey
     const generation = getSessionGeneration()
     const sameAccount = () => generation === getSessionGeneration() && session.value?.user.id === accountKey[2]
     const filter = { queryKey: accountKey, exact: true }
@@ -51,7 +48,7 @@ export function useOpenRouterKey(provider: AiProvider = 'openrouter') {
         if (!sameAccount()) return
         queryClient.setQueryData(accountKey, result)
         await queryClient.invalidateQueries({ ...filter, refetchType: 'none' })
-        await queryClient.fetchQuery({ queryKey: accountKey, queryFn: ({ signal }) => getOpenRouterStatus(signal, provider), staleTime: 0, retry: false })
+        await queryClient.fetchQuery({ queryKey: accountKey, queryFn: accountOptions.queryFn, staleTime: 0, retry: false })
       } catch (cause) {
         if (sameAccount()) error.value = succeeded
           ? 'Change saved, but status refresh failed. Refresh status before making more changes.'

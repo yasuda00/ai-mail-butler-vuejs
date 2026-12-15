@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useSession } from '@/stores/session'
 import { getSessionGeneration, queryClient } from '@/lib/query-client'
 import { ChatApiError, deleteChatThread, getChatHistory, getChatThreads, resumeChat, streamChat, type ChatEvent, type ChatMessage, type ChatPending } from '@/lib/chat-api'
-import { getOpenRouterStatus, type AiModelChoice } from '@/lib/openrouter-api'
+import { providerStatusOptions, type AiModelChoice } from '@/lib/openrouter-api'
 
 function savedModel(account: string | undefined): AiModelChoice | null {
   if (!account) return null
@@ -63,13 +63,12 @@ export function useMailButlerChat() {
     try { localStorage.setItem(`mail-butler:model:${account}`, JSON.stringify(choice)) } catch { /* Use the in-memory choice. */ }
   }
   const aiStatus = useQuery(() => ({
-    queryKey: [model.value?.provider ?? 'openrouter', 'status', scope.value] as const,
-    queryFn: ({ queryKey, signal }) => getOpenRouterStatus(signal, queryKey[0]),
+    ...providerStatusOptions(model.value?.provider ?? 'openrouter', scope.value),
     // Model picker owns fetching; chat observes the same account-scoped truth.
     enabled: false,
   }))
   function confirmedModel(choice: AiModelChoice) {
-    const saved = queryClient.getQueryData<Awaited<ReturnType<typeof getOpenRouterStatus>>>([choice.provider, 'status', scope.value])
+    const saved = queryClient.getQueryData(providerStatusOptions(choice.provider, scope.value).queryKey)
     return saved?.configured && saved.model === choice.model && saved.endpoint === choice.endpoint
   }
   const needsAiKey = computed(() => Boolean(model.value && aiStatus.data.value?.configured === false))

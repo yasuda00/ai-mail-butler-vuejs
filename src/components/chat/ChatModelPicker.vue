@@ -8,17 +8,16 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup,
   DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { apiRequest } from '@/lib/api'
-import { getOpenRouterStatus, type AiModelChoice, type AiProvider } from '@/lib/openrouter-api'
+import { getChatModels, selectChatModel, type ChatModel } from '@/lib/chat-api'
+import { getOpenRouterStatus, providerStatusOptions, type AiModelChoice, type AiProvider } from '@/lib/openrouter-api'
 import { priceLabel } from '@/lib/model-pricing'
 import { getSessionGeneration, queryClient } from '@/lib/query-client'
 import { useSession } from '@/stores/session'
 
-type Model = { model: string; name: string; endpoint: string; pricing: { prompt: string; completion: string; request?: string } }
 const props = defineProps<{ disabled: boolean; model: AiModelChoice | null }>()
 const emit = defineEmits<{ ready: [value: boolean]; choose: [choice: AiModelChoice] }>()
 const session = useSession()
-const statusKey = computed(() => ['openrouter', 'status', session.value?.user.id] as const)
+
 const catalogKey = computed(() => ['openrouter', 'models', session.value?.user.id] as const)
 const error = shallowRef('')
 const open = shallowRef(false)
@@ -34,32 +33,17 @@ watch(() => [getSessionGeneration(), session.value?.user.id], () => {
 watch(() => props.disabled, value => { if (value) open.value = false })
 function useProviderStatus(provider: AiProvider) {
   return useQuery(() => ({
-    queryKey: [provider, 'status', session.value?.user.id] as const,
-    queryFn: ({ signal }) => getOpenRouterStatus(signal, provider),
-    enabled: Boolean(session.value), retry: false, networkMode: 'always', refetchOnReconnect: false,
+    ...providerStatusOptions(provider, session.value?.user.id),
+    enabled: Boolean(session.value),
   }))
 }
 const status = useProviderStatus('openrouter')
 const gemini = useProviderStatus('gemini')
-function validPrice(value: unknown): value is string {
-  return typeof value === 'string' && /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Number(value))
-}
-async function readCatalog(signal: AbortSignal): Promise<Model[]> {
+async function readCatalog(signal: AbortSignal): Promise<ChatModel[]> {
   const generation = getSessionGeneration()
-  const response = await apiRequest('/api/mail-butler/openrouter/models', {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
-  })
-  const data: unknown = await response.json().catch(() => null)
+  const models = await getChatModels(AbortSignal.any([signal, AbortSignal.timeout(30_000)]))
   signal.throwIfAborted()
   if (generation !== getSessionGeneration()) throw new Error('Session changed. Reload the model catalog.')
-  if (!response.ok) throw new Error('Model catalog unavailable. Check OpenRouter setup, then refresh models.')
-  if (!Array.isArray(data) || !data.every((m: unknown) => {
-    const row = m as Partial<Model> | null
-    return row && typeof row.model === 'string' && typeof row.name === 'string' && typeof row.endpoint === 'string' &&
-      row.model.length > 0 && row.endpoint.length > 0 && row.pricing && validPrice(row.pricing.prompt) &&
-      validPrice(row.pricing.completion) && (row.pricing.request === undefined || validPrice(row.pricing.request))
-  })) throw new Error('Invalid model catalog. Refresh models before choosing a route.')
-  const models = data as Model[]
   if (new Set(models.map(identity)).size !== models.length) throw new Error('Ambiguous model routes. Refresh models.')
   return models
 }
@@ -68,26 +52,23 @@ const catalog = useQuery(() => ({
   enabled: Boolean(session.value && status.data.value?.configured),
   retry: false, networkMode: 'always', refetchOnReconnect: false,
 }))
-function identity(model: Pick<Model, 'model' | 'endpoint'>) { return JSON.stringify([model.model, model.endpoint]) }
+function identity(model: Pick<ChatModel, 'model' | 'endpoint'>) { return JSON.stringify([model.model, model.endpoint]) }
 const savedOpenRouter = computed(() => catalog.data.value?.find(m => m.model === status.data.value?.model && m.endpoint === status.data.value?.endpoint))
 const selection = useMutation({
   mutationKey: ['openrouter', 'select-model'], retry: false, networkMode: 'always', gcTime: 0,
-  mutationFn: async (route: Model) => {
+  mutationFn: async (route: ChatModel) => {
     const generation = getSessionGeneration()
     const account = session.value?.user.id
-    const key = statusKey.value
+    const { queryKey: key } = providerStatusOptions('openrouter', account)
     const controller = new AbortController()
     activeWrite = controller
     const current = () => !disposed && !controller.signal.aborted && generation === getSessionGeneration() && session.value?.user.id === account
     error.value = ''
     try {
-      const response = await apiRequest('/api/mail-butler/openrouter/model', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: route.model, endpoint: route.endpoint }),
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]),
-      })
+      await selectChatModel(route.model, route.endpoint,
+        AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]))
+        .catch(() => { throw new Error('Model change could not be confirmed. Refresh models before trying again.') })
       if (!current()) return
-      if (!response.ok) throw new Error('Model change could not be confirmed. Refresh models before trying again.')
       await queryClient.cancelQueries({ queryKey: key, exact: true })
       if (!current()) return
       const saved = await getOpenRouterStatus(controller.signal)

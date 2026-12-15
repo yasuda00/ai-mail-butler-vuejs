@@ -29,21 +29,8 @@ async function request(suffix: string, options: RequestInit) {
 }
 
 export async function getGmailStatus(signal: AbortSignal): Promise<GmailStatus> {
-  const controller = new AbortController()
-  const abort = () => controller.abort()
   signal.throwIfAborted()
-  signal.addEventListener('abort', abort, { once: true })
-  const timer = setTimeout(abort, 30_000)
-  try {
-    return await readStatus(controller.signal)
-  } finally {
-    clearTimeout(timer)
-    signal.removeEventListener('abort', abort)
-  }
-}
-
-async function readStatus(signal: AbortSignal): Promise<GmailStatus> {
-  const data = await request('/accounts', { signal })
+  const data = await request('/accounts', { signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) })
   const invalid = () => new Error('Invalid Gmail status response')
   if (typeof data?.configured !== 'boolean' || !Array.isArray(data.accounts)) throw invalid()
   const pending = data.pending === null ? null : pendingStates.find(state => state === data.pending)

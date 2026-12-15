@@ -1,3 +1,4 @@
+import { queryOptions } from '@tanstack/vue-query'
 import { apiRequest } from './api.ts'
 
 export type AiProvider = 'openrouter' | 'gemini'
@@ -37,6 +38,16 @@ async function request(provider: AiProvider, options: RequestInit, suffix = ''):
 
 export function getOpenRouterStatus(signal: AbortSignal, provider: AiProvider = 'openrouter') {
   return request(provider, { signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) })
+}
+
+export function providerStatusOptions(provider: AiProvider, account: string | undefined) {
+  return queryOptions({
+    queryKey: [provider, 'status', account] as const,
+    queryFn: ({ signal }) => getOpenRouterStatus(signal, provider),
+    retry: false,
+    networkMode: 'always',
+    refetchOnReconnect: false,
+  })
 }
 
 export function saveOpenRouterKey(key: string, provider: AiProvider = 'openrouter') {
