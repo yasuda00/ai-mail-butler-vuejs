@@ -33,6 +33,13 @@ async function mount(t) {
   return { chat, router }
 }
 
+test('chat sends the selected Gemini provider to the API', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => completed())
+  await streamChat({ threadId, message: 'Hello', provider: 'gemini' }, new AbortController().signal, () => {})
+  assert.equal(fetch.mock.calls.length, 1)
+  assert.equal(JSON.parse(fetch.mock.calls[0].arguments[1].body).provider, 'gemini')
+})
+
 test('409 binding conflict gives fixed new-chat guidance on history, send and resume; no retries', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ code: 'chat_history_route_changed', error: 'private upstream details' }, { status: 409 }))
   const signal = () => new AbortController().signal
