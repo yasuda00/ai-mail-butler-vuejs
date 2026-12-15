@@ -43,7 +43,17 @@ onBeforeUnmount(cancelRender)
       <template v-else>
         <Collapsible v-if="message.reasoning" default-open class="mb-2 min-w-0 text-sm text-muted-foreground">
           <CollapsibleTrigger class="font-medium underline-offset-4 hover:underline">Model reasoning</CollapsibleTrigger>
-          <CollapsibleContent class="mt-2 border-s-2 ps-3 whitespace-pre-wrap [overflow-wrap:anywhere]">{{ message.reasoning }}</CollapsibleContent>
+          <CollapsibleContent class="mt-2 border-s-2 ps-3">
+            <div
+              role="region"
+              aria-label="Model reasoning text"
+              tabindex="0"
+              class="max-h-[min(8rem,25dvh)] overflow-y-auto overscroll-contain whitespace-pre-wrap [overflow-wrap:anywhere]"
+              @wheel.stop
+              @touchmove.stop
+              @keydown.stop
+            >{{ message.reasoning }}</div>
+          </CollapsibleContent>
         </Collapsible>
         <div v-if="displayText" class="chat-markdown min-w-0 text-sm leading-7 break-words [overflow-wrap:anywhere]" v-html="formattedText" />
       </template>
