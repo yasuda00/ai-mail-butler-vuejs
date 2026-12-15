@@ -26,9 +26,20 @@ export function useMailButlerChat() {
   const activity = shallowRef<{ id: string; name: string; status: string }[]>([])
   const downloads = shallowRef<{ fileName: string; downloadUrl: string }[]>([])
   const outcome = shallowRef('')
-  let controller: AbortController | undefined
   let revision = 0
   let disposed = false
+  type ChatRun = {
+    messages: ChatMessage[]
+    activity: { id: string; name: string; status: string }[]
+    downloads: { fileName: string; downloadUrl: string }[]
+    outcome: string
+    pending: ChatPending | null
+    status: 'streaming' | 'paused' | 'completed' | 'stopped' | 'failed'
+    error: string
+    requiresNewChat: boolean
+    controller?: AbortController
+  }
+  const runs = reactive(new Map<string, ChatRun>())
   const scope = computed(() => session.value?.user.id)
   const provider = shallowRef<AiProvider>('openrouter')
   watch([scope, getSessionGeneration], () => { provider.value = 'openrouter' }, { flush: 'sync' })
@@ -57,21 +68,44 @@ export function useMailButlerChat() {
   const messages = computed(() => local.value ?? history.data.value?.pages.flatMap(page => page.messages) ?? [])
   const list = computed(() => threads.data.value?.pages.flatMap(page => page.threads) ?? [])
   const busy = computed(() => status.value === 'streaming')
+  const runEntries = computed(() => Array.from(runs, ([threadId, run]) => ({ threadId, streaming: run.status === 'streaming' })))
   const canDelete = computed(() => Boolean(session.value && threadId.value && !fresh.value && !busy.value && !deleting.value))
   const blocked = computed(() => !session.value || needsAiKey.value || busy.value || deleting.value || deleteUncertain.value || requiresNewChat.value || Boolean(pending.value) ||
     (!fresh.value && Boolean(threadId.value) && !local.value && (history.isPending.value || history.isError.value || history.isFetching.value)))
 
+  function showRun(run?: ChatRun) {
+    local.value = run?.messages ?? null
+    pending.value = run?.pending ?? null
+    error.value = run?.error ?? ''
+    requiresNewChat.value = run?.requiresNewChat ?? false
+    activity.value = run?.activity ?? []
+    downloads.value = run?.downloads ?? []
+    outcome.value = run?.outcome ?? ''
+    status.value = run?.status ?? 'idle'
+  }
+
   function reset() {
     revision++
-    controller?.abort()
-    controller = undefined
     deleting.value = false; deleteError.value = ''; deleteUncertain.value = false
-    draft.value = ''; local.value = null; pending.value = null; error.value = ''
-    requiresNewChat.value = false
-    activity.value = []; downloads.value = []; outcome.value = ''; status.value = 'idle'
-    fresh.value = route.query.new === '1'
+    draft.value = ''
+    const run = isChatRoute.value ? runs.get(threadId.value) : undefined
+    showRun(run)
+    fresh.value = !run && route.query.new === '1'
   }
-  watch([threadId, scope, getSessionGeneration, isChatRoute], reset, { flush: 'sync', immediate: true })
+  function clearRuns() {
+    for (const run of runs.values()) run.controller?.abort()
+    runs.clear()
+    reset()
+  }
+  watch([scope, getSessionGeneration], clearRuns, { flush: 'sync' })
+  watch([threadId, isChatRoute], (_route, [previousThread]) => {
+    const previous = runs.get(previousThread)
+    // Let saved history take over on return when there's no live-only download to keep.
+    if (previous?.status === 'completed' && !previous.downloads.length && list.value.some(thread => thread.threadId === previousThread && thread.canResume)) {
+      runs.delete(previousThread)
+    }
+    reset()
+  }, { flush: 'sync' })
   watch(() => history.data.value, data => {
     if (requiresNewChat.value || local.value || busy.value || !data) return
     pending.value = data.pages.at(-1)?.pending ?? null
@@ -83,56 +117,68 @@ export function useMailButlerChat() {
       pending.value = null
     }
   }, { immediate: true })
-  onScopeDispose(() => { disposed = true; reset() })
+  onScopeDispose(() => { disposed = true; clearRuns() })
 
   const { mutateAsync } = useMutation({
     mutationFn: (perform: () => Promise<void>) => perform(), retry: false, gcTime: 0, networkMode: 'always',
   })
 
-  async function run(perform: (signal: AbortSignal, receive: (event: ChatEvent) => void) => Promise<unknown>, decision?: ChatPending) {
-    const token = ++revision
+  async function run(perform: (threadId: string, signal: AbortSignal, receive: (event: ChatEvent) => void) => Promise<unknown>, decision?: ChatPending) {
+    revision++
     const generation = getSessionGeneration()
     const account = scope.value
     const runningThread = threadId.value
     const requestedProvider = provider.value
-    const current = () => !disposed && token === revision && generation === getSessionGeneration() && account === scope.value
-    controller = new AbortController()
-    const signal = controller.signal
-    status.value = 'streaming'; error.value = ''; activity.value = []; outcome.value = ''
+    const current = () => !disposed && generation === getSessionGeneration() && account === scope.value
+    const selected = () => current() && isChatRoute.value && threadId.value === runningThread
+    const runController = new AbortController()
+    const signal = runController.signal
     let accepted = false
     const assistantId = crypto.randomUUID()
     const assistant = reactive<ChatMessage>({ id: assistantId, role: 'assistant', createdAt: new Date().toISOString(), parts: [{ type: 'text', text: '' }] })
-    local.value = [...messages.value, assistant]
+    const chatRun = reactive<ChatRun>({
+      messages: [...messages.value, assistant],
+      activity: [], downloads: [], outcome: '', pending: pending.value,
+      status: 'streaming', error: '', requiresNewChat: false,
+      controller: runController,
+    })
+    runs.set(runningThread, chatRun)
+    showRun(chatRun)
+    let terminal: ChatRun['status'] | undefined
     await mutateAsync(async () => {
       try {
-        await perform(signal, event => {
+        signal.throwIfAborted()
+        await perform(runningThread, signal, event => {
           if (!current() || signal.aborted) return
           if (event.type === 'text') {
             assistant.parts[0]!.text += event.text
+            return
           } else if (event.type === 'tool') {
-            activity.value = [...activity.value.filter(item => item.id !== event.id), { id: event.id, name: event.name, status: event.status }]
+            chatRun.activity = [...chatRun.activity.filter(item => item.id !== event.id), { id: event.id, name: event.name, status: event.status }]
           } else if (event.type === 'paused') {
-            pending.value = event; status.value = 'paused'
+            chatRun.pending = event; terminal = 'paused'
           } else if (event.type === 'done') {
-            status.value = 'completed'
-            if (event.truncated) outcome.value = 'Reply reached the server length limit.'
+            terminal = 'completed'
+            if (event.truncated) chatRun.outcome = 'Reply reached the server length limit.'
           } else if (event.type === 'decision_accepted') {
-            accepted = true; pending.value = null
-            outcome.value = event.writeDispatched
+            accepted = true; chatRun.pending = null
+            chatRun.outcome = event.writeDispatched
               ? 'Decision accepted; mailbox change dispatched. This is not independent verification. Check Gmail before repeating the action.'
               : 'Decision accepted. Waiting for the server outcome.'
           } else if (event.type === 'attachment') {
-            downloads.value = [...downloads.value, { fileName: event.fileName, downloadUrl: event.downloadUrl }]
+            chatRun.downloads = [...chatRun.downloads, { fileName: event.fileName, downloadUrl: event.downloadUrl }]
           } else if (event.type === 'error') {
             if (event.code) throw new ChatApiError(event.code)
             throw new Error('Reply did not finish. Check Gmail before repeating any approved change.')
           }
+          if (selected()) showRun(chatRun)
         })
-        if (current() && status.value === 'streaming') throw new Error('Reply ended without a completion or decision.')
+        if (!terminal) throw new Error('Reply ended without a completion or decision.')
       } catch (cause) {
         if (!current()) return
-        status.value = signal.aborted ? 'stopped' : 'failed'
-        error.value = signal.aborted ? 'Stopped receiving. Dispatched changes are not undone. Check Gmail before repeating an action.'
+        terminal = signal.aborted ? 'stopped' : 'failed'
+        chatRun.pending = null
+        chatRun.error = signal.aborted ? 'Stopped receiving. Dispatched changes are not undone. Check Gmail before repeating an action.'
           : cause instanceof ChatApiError ? cause.message : 'Reply could not be confirmed. Check Gmail before repeating an approved change.'
         if (!signal.aborted && cause instanceof ChatApiError &&
             ['openrouter_key_required', 'openrouter_key_rejected', 'gemini_key_required', 'gemini_key_rejected'].includes(cause.code)) {
@@ -140,26 +186,27 @@ export function useMailButlerChat() {
           await queryClient.cancelQueries({ queryKey: key, exact: true })
           if (!current()) return
           queryClient.setQueryData(key, { configured: false, model: null, endpoint: null })
-          error.value = ''
-          pending.value = null
+          chatRun.error = ''
         }
         if (!signal.aborted && cause instanceof ChatApiError && ['gmail_conversation_mismatch', 'gmail_connection_required', 'gmail_reconnect_required', 'gmail_chat_unavailable'].includes(cause.code)) {
           // Safe server-rejection notice, not model output or proof an email action ran.
           assistant.parts[0]!.text += `${assistant.parts[0]!.text ? '\n\n' : ''}${cause.message}`
-          pending.value = null
-          error.value = ''
+          chatRun.error = ''
         }
         if (cause instanceof ChatApiError && cause.code === 'chat_history_route_changed') {
-          requiresNewChat.value = true
-          pending.value = null
+          chatRun.requiresNewChat = true
         }
         // Never replay uncertain decisions. Only history can restore current server authority.
-        if (decision) {
-          pending.value = null
-          if (!accepted) outcome.value = 'Decision outcome unconfirmed. Refresh conversation to check whether a valid review remains. Do not resubmit automatically.'
+        if (decision && !accepted) {
+          chatRun.outcome = 'Decision outcome unconfirmed. Refresh conversation to check whether a valid review remains. Do not resubmit automatically.'
         }
       } finally {
-        // Navigation cancels receiving, not server persistence or a dispatched write.
+        if (current()) {
+          chatRun.status = terminal ?? 'failed'
+          chatRun.controller = undefined
+          if (selected()) showRun(chatRun)
+        }
+        // Reconcile the originating thread even when another chat is selected.
         if (generation === getSessionGeneration()) {
           void queryClient.invalidateQueries({ queryKey: ['chat', 'history', account, runningThread], refetchType: 'none' })
           // A list read started before persistence must not hide the saved title.
@@ -167,9 +214,6 @@ export function useMailButlerChat() {
           if (generation === getSessionGeneration()) {
             void queryClient.invalidateQueries({ queryKey: ['chat', 'threads', account], exact: true })
           }
-        }
-        if (current()) {
-          controller = undefined
         }
       }
     })
@@ -180,7 +224,10 @@ export function useMailButlerChat() {
     const modelRoute = provider.value === 'gemini' ? { provider: 'gemini' as const } : {}
     if (!threadId.value) {
       const text = draft.value
-      await router.push({ name: 'chat-thread', params: { threadId: crypto.randomUUID() }, query: { new: '1' } })
+      const target = crypto.randomUUID()
+      const generation = getSessionGeneration()
+      const failure = await router.push({ name: 'chat-thread', params: { threadId: target }, query: { new: '1' } })
+      if (failure || disposed || threadId.value !== target || generation !== getSessionGeneration() || blocked.value) return
       draft.value = text
     }
 
@@ -191,15 +238,16 @@ export function useMailButlerChat() {
     // Removing the new-thread hint makes refresh request server history, never browser storage.
     void router.replace({ name: 'chat-thread', params: { threadId: threadId.value } })
     // Server owns mailbox provenance and current email capability.
-    await run((signal, receive) => streamChat({ threadId: threadId.value, message, ...modelRoute, ...(attachmentIds.length ? { attachmentIds } : {}) }, signal, receive))
+    await run((threadId, signal, receive) => streamChat({ threadId, message, ...modelRoute, ...(attachmentIds.length ? { attachmentIds } : {}) }, signal, receive))
   }
   async function decide(approve: boolean) {
     const card = pending.value
     if (!card || needsAiKey.value || busy.value || deleting.value || deleteUncertain.value || requiresNewChat.value || card.expiresAt <= Date.now()) return
-    await run((signal, receive) => resumeChat({ threadId: threadId.value, id: card.id, approve }, signal, receive), card)
+    await run((threadId, signal, receive) => resumeChat({ threadId, id: card.id, approve }, signal, receive), card)
   }
   async function refresh() {
     if (busy.value || deleting.value) return
+    runs.delete(threadId.value)
     const token = revision
     const generation = getSessionGeneration()
     local.value = null; pending.value = null; activity.value = []; downloads.value = []; fresh.value = false
@@ -241,6 +289,7 @@ export function useMailButlerChat() {
       await queryClient.cancelQueries({ queryKey: key, exact: true })
       if (!sameAccount()) return false
       queryClient.removeQueries({ queryKey: key, exact: true })
+      runs.delete(target)
       void queryClient.invalidateQueries({ queryKey: ['chat', 'threads', account], exact: true })
       if (current()) {
         fresh.value = true
@@ -264,5 +313,5 @@ export function useMailButlerChat() {
   async function newChat() {
     await router.push({ name: 'chat-thread', params: { threadId: crypto.randomUUID() }, query: { new: '1' } })
   }
-  return { threadId, draft, status, error, requiresNewChat, needsAiKey, provider, pending, messages, list, threads, history, activity, downloads, outcome, busy, blocked, canDelete, deleting, deleteError, deleteChat, send, decide, refresh, loadNextMessages, newChat, stop: () => controller?.abort() }
+  return { threadId, draft, status, error, requiresNewChat, needsAiKey, provider, pending, messages, list, threads, history, activity, downloads, outcome, busy, blocked, canDelete, deleting, deleteError, deleteChat, send, decide, refresh, loadNextMessages, newChat, runEntries, stop: () => runs.get(threadId.value)?.controller?.abort() }
 }
