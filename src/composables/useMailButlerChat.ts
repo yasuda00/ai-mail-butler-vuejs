@@ -4,7 +4,20 @@ import { useRoute, useRouter } from 'vue-router'
 import { useSession } from '@/stores/session'
 import { getSessionGeneration, queryClient } from '@/lib/query-client'
 import { ChatApiError, deleteChatThread, getChatHistory, getChatThreads, resumeChat, streamChat, type ChatEvent, type ChatMessage, type ChatPending } from '@/lib/chat-api'
-import { getOpenRouterStatus, type AiProvider } from '@/lib/openrouter-api'
+import { getOpenRouterStatus, type AiModelChoice } from '@/lib/openrouter-api'
+
+function savedModel(account: string | undefined): AiModelChoice | null {
+  if (!account) return null
+  try {
+    const choice: Partial<AiModelChoice> | null = JSON.parse(localStorage.getItem(`mail-butler:model:${account}`) ?? 'null')
+    if (choice && (choice.provider === 'openrouter' || choice.provider === 'gemini') &&
+        typeof choice.model === 'string' && choice.model &&
+        (choice.provider === 'openrouter' ? typeof choice.endpoint === 'string' && choice.endpoint : choice.endpoint === null || typeof choice.endpoint === 'string')) {
+      return choice as AiModelChoice
+    }
+  } catch { /* Selection still works for this session without browser storage. */ }
+  return null
+}
 
 
 export function useMailButlerChat() {
@@ -41,15 +54,25 @@ export function useMailButlerChat() {
   }
   const runs = reactive(new Map<string, ChatRun>())
   const scope = computed(() => session.value?.user.id)
-  const provider = shallowRef<AiProvider>('openrouter')
-  watch([scope, getSessionGeneration], () => { provider.value = 'openrouter' }, { flush: 'sync' })
+  const model = shallowRef(savedModel(scope.value))
+  watch([scope, getSessionGeneration], () => { model.value = savedModel(scope.value) }, { flush: 'sync' })
+  function chooseModel(choice: AiModelChoice) {
+    const account = scope.value
+    if (!account || busy.value || pending.value) return
+    model.value = choice
+    try { localStorage.setItem(`mail-butler:model:${account}`, JSON.stringify(choice)) } catch { /* Use the in-memory choice. */ }
+  }
   const aiStatus = useQuery(() => ({
-    queryKey: [provider.value, 'status', scope.value] as const,
+    queryKey: [model.value?.provider ?? 'openrouter', 'status', scope.value] as const,
     queryFn: ({ queryKey, signal }) => getOpenRouterStatus(signal, queryKey[0]),
     // Model picker owns fetching; chat observes the same account-scoped truth.
     enabled: false,
   }))
-  const needsAiKey = computed(() => aiStatus.data.value?.configured === false)
+  function confirmedModel(choice: AiModelChoice) {
+    const saved = queryClient.getQueryData<Awaited<ReturnType<typeof getOpenRouterStatus>>>([choice.provider, 'status', scope.value])
+    return saved?.configured && saved.model === choice.model && saved.endpoint === choice.endpoint
+  }
+  const needsAiKey = computed(() => Boolean(model.value && aiStatus.data.value?.configured === false))
 
 
   const threads = useInfiniteQuery(() => ({
@@ -128,7 +151,7 @@ export function useMailButlerChat() {
     const generation = getSessionGeneration()
     const account = scope.value
     const runningThread = threadId.value
-    const requestedProvider = provider.value
+    const requestedProvider = decision ? undefined : model.value?.provider
     const current = () => !disposed && generation === getSessionGeneration() && account === scope.value
     const selected = () => current() && isChatRoute.value && threadId.value === runningThread
     const runController = new AbortController()
@@ -180,13 +203,12 @@ export function useMailButlerChat() {
         chatRun.pending = null
         chatRun.error = signal.aborted ? 'Stopped receiving. Dispatched changes are not undone. Check Gmail before repeating an action.'
           : cause instanceof ChatApiError ? cause.message : 'Reply could not be confirmed. Check Gmail before repeating an approved change.'
-        if (!signal.aborted && cause instanceof ChatApiError &&
+        if (!signal.aborted && requestedProvider && cause instanceof ChatApiError &&
             ['openrouter_key_required', 'openrouter_key_rejected', 'gemini_key_required', 'gemini_key_rejected'].includes(cause.code)) {
           const key = [requestedProvider, 'status', account]
           await queryClient.cancelQueries({ queryKey: key, exact: true })
           if (!current()) return
           queryClient.setQueryData(key, { configured: false, model: null, endpoint: null })
-          chatRun.error = ''
         }
         if (!signal.aborted && cause instanceof ChatApiError && ['gmail_conversation_mismatch', 'gmail_connection_required', 'gmail_reconnect_required', 'gmail_chat_unavailable'].includes(cause.code)) {
           // Safe server-rejection notice, not model output or proof an email action ran.
@@ -220,15 +242,17 @@ export function useMailButlerChat() {
   }
 
   async function send(attachmentIds: string[]) {
-    if (blocked.value || !draft.value.trim()) return
-    const modelRoute = provider.value === 'gemini' ? { provider: 'gemini' as const } : {}
+    const choice = model.value
+    if (blocked.value || !draft.value.trim() || !choice || !confirmedModel(choice)) return
+    const modelRoute = choice.provider === 'gemini' ? { provider: 'gemini' as const } : {}
     if (!threadId.value) {
       const text = draft.value
       const target = crypto.randomUUID()
       const generation = getSessionGeneration()
       const failure = await router.push({ name: 'chat-thread', params: { threadId: target }, query: { new: '1' } })
-      if (failure || disposed || threadId.value !== target || generation !== getSessionGeneration() || blocked.value) return
+      if (failure || disposed || threadId.value !== target || generation !== getSessionGeneration()) return
       draft.value = text
+      if (blocked.value || model.value !== choice || !confirmedModel(choice)) return
     }
 
     const message = draft.value.trim()
@@ -313,5 +337,5 @@ export function useMailButlerChat() {
   async function newChat() {
     await router.push({ name: 'chat-thread', params: { threadId: crypto.randomUUID() }, query: { new: '1' } })
   }
-  return { threadId, draft, status, error, requiresNewChat, needsAiKey, provider, pending, messages, list, threads, history, activity, downloads, outcome, busy, blocked, canDelete, deleting, deleteError, deleteChat, send, decide, refresh, loadNextMessages, newChat, runEntries, stop: () => runs.get(threadId.value)?.controller?.abort() }
+  return { threadId, draft, status, error, requiresNewChat, needsAiKey, model, chooseModel, pending, messages, list, threads, history, activity, downloads, outcome, busy, blocked, canDelete, deleting, deleteError, deleteChat, send, decide, refresh, loadNextMessages, newChat, runEntries, stop: () => runs.get(threadId.value)?.controller?.abort() }
 }

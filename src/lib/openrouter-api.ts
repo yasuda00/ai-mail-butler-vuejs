@@ -1,6 +1,7 @@
 import { apiRequest } from './api.ts'
 
 export type AiProvider = 'openrouter' | 'gemini'
+export type AiModelChoice = { provider: AiProvider; model: string; endpoint: string | null }
 export type OpenRouterStatus = { configured: boolean; model: string | null; endpoint: string | null }
 
 

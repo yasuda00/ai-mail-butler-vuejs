@@ -2,23 +2,21 @@
 import { useMutation, useQuery } from '@tanstack/vue-query'
 import { ChevronDownIcon } from '@lucide/vue'
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
-import { Button } from '@/components/ui/button'
-import { Skeleton } from '@/components/ui/skeleton'
+import { RouterLink } from 'vue-router'
 import { InputGroupButton } from '@/components/ui/input-group'
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup,
   DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { apiRequest } from '@/lib/api'
-import { getOpenRouterStatus, type AiProvider } from '@/lib/openrouter-api'
+import { getOpenRouterStatus, type AiModelChoice, type AiProvider } from '@/lib/openrouter-api'
 import { priceLabel } from '@/lib/model-pricing'
 import { getSessionGeneration, queryClient } from '@/lib/query-client'
 import { useSession } from '@/stores/session'
 
 type Model = { model: string; name: string; endpoint: string; pricing: { prompt: string; completion: string; request?: string } }
-const props = defineProps<{ disabled: boolean }>()
-const provider = defineModel<AiProvider>('provider', { required: true })
-const emit = defineEmits<{ ready: [value: boolean] }>()
+const props = defineProps<{ disabled: boolean; model: AiModelChoice | null }>()
+const emit = defineEmits<{ ready: [value: boolean]; choose: [choice: AiModelChoice] }>()
 const session = useSession()
 const statusKey = computed(() => ['openrouter', 'status', session.value?.user.id] as const)
 const catalogKey = computed(() => ['openrouter', 'models', session.value?.user.id] as const)
@@ -71,8 +69,7 @@ const catalog = useQuery(() => ({
   retry: false, networkMode: 'always', refetchOnReconnect: false,
 }))
 function identity(model: Pick<Model, 'model' | 'endpoint'>) { return JSON.stringify([model.model, model.endpoint]) }
-const selected = computed(() => catalog.data.value?.find(m => m.model === status.data.value?.model && m.endpoint === status.data.value?.endpoint))
-const selectedId = computed(() => selected.value ? identity(selected.value) : '')
+const savedOpenRouter = computed(() => catalog.data.value?.find(m => m.model === status.data.value?.model && m.endpoint === status.data.value?.endpoint))
 const selection = useMutation({
   mutationKey: ['openrouter', 'select-model'], retry: false, networkMode: 'always', gcTime: 0,
   mutationFn: async (route: Model) => {
@@ -97,66 +94,122 @@ const selection = useMutation({
       if (!current()) return
       queryClient.setQueryData(key, saved)
       if (saved.model !== route.model || saved.endpoint !== route.endpoint) throw new Error('Model setting changed. Refresh models before trying again.')
+      if (saved.configured) emit('choose', { provider: 'openrouter', model: route.model, endpoint: route.endpoint })
     } catch (cause) {
       if (current()) error.value = cause instanceof Error ? cause.message : 'Model change could not be confirmed. Refresh models.'
     } finally { if (activeWrite === controller) activeWrite = undefined }
   },
 })
-const busy = computed(() => status.isFetching.value || catalog.isFetching.value || selection.isPending.value)
-const ready = computed(() => Boolean(session.value && (provider.value === 'gemini'
-  ? gemini.isSuccess.value && gemini.data.value?.configured && gemini.data.value.model && !gemini.isFetching.value
-  : status.data.value?.configured && selected.value && catalog.isSuccess.value && !status.isError.value && !catalog.isError.value && !busy.value && !error.value)))
+const saving = selection.isPending
+const openRouterLoading = computed(() => status.isFetching.value || catalog.isFetching.value)
+const canChooseOpenRouter = computed(() => status.isSuccess.value && status.data.value?.configured && catalog.isSuccess.value && !openRouterLoading.value && !error.value)
+const geminiChoice = computed<AiModelChoice | null>(() => {
+  const data = gemini.data.value
+  return gemini.isSuccess.value && !gemini.isFetching.value && data?.configured && data.model
+    ? { provider: 'gemini', model: data.model, endpoint: data.endpoint } : null
+})
+const openRouterChoice = computed<AiModelChoice | null>(() => {
+  const row = savedOpenRouter.value
+  return canChooseOpenRouter.value && row ? { provider: 'openrouter', model: row.model, endpoint: row.endpoint } : null
+})
+const selected = computed(() => {
+  if (!props.model) return null
+  const choice = props.model.provider === 'gemini' ? geminiChoice.value : openRouterChoice.value
+  return choice && choice.model === props.model.model && choice.endpoint === props.model.endpoint ? choice : null
+})
+const selectedId = computed(() => selected.value?.provider === 'gemini' ? 'gemini' : selected.value && savedOpenRouter.value ? identity(savedOpenRouter.value) : '')
+const ready = computed(() => Boolean(session.value && selected.value && !saving.value))
 watch(ready, value => emit('ready', value), { immediate: true, flush: 'sync' })
-function choose(value: unknown) {
-  if (typeof value !== 'string' || props.disabled || selection.isPending.value) return
-  if (value === 'gemini' || value === 'openrouter') { provider.value = value; return }
-  if (busy.value || error.value) return
-  const model = catalog.data.value?.find(m => identity(m) === value)
-  if (model) {
-    provider.value = 'openrouter'
-    if (value !== selectedId.value) void selection.mutateAsync(model).catch(() => {})
+onScopeDispose(() => emit('ready', false))
+
+const bothUnconfigured = computed(() => status.isSuccess.value && gemini.isSuccess.value && status.data.value?.configured === false && gemini.data.value?.configured === false)
+const autoChoice = computed(() => {
+  if (!session.value || props.model || props.disabled || saving.value || !status.isSuccess.value || !gemini.isSuccess.value || openRouterLoading.value || gemini.isFetching.value) return null
+  if (geminiChoice.value && (!status.data.value?.configured || (catalog.isSuccess.value && !catalog.data.value?.length))) return geminiChoice.value
+  if (openRouterChoice.value && !geminiChoice.value) return openRouterChoice.value
+  return null
+})
+watch(autoChoice, choice => { if (choice) emit('choose', choice) }, { immediate: true })
+
+const triggerLabel = computed(() => {
+  if (saving.value) return 'Saving model…'
+  const choice = props.model
+  if (choice && (selected.value || (choice.provider === 'gemini' ? gemini.isFetching.value : openRouterLoading.value))) {
+    return choice.provider === 'gemini' ? `${choice.model} · Gemini` : `${savedOpenRouter.value?.name ?? choice.model} · OpenRouter`
   }
+  if (bothUnconfigured.value) return 'Set up AI'
+  if (choice) return 'Choose another model'
+  if (!geminiChoice.value && !canChooseOpenRouter.value && (gemini.isFetching.value || openRouterLoading.value)) return 'Loading models…'
+  return 'Choose model'
+})
+function choose(value: unknown) {
+  if (typeof value !== 'string' || props.disabled || saving.value || !session.value) return
+  if (value === 'gemini') {
+    if (geminiChoice.value) emit('choose', geminiChoice.value)
+    return
+  }
+  if (!canChooseOpenRouter.value) return
+  const row = catalog.data.value?.find(m => identity(m) === value)
+  if (!row) return
+  if (row === savedOpenRouter.value && openRouterChoice.value) emit('choose', openRouterChoice.value)
+  else void selection.mutateAsync(row).catch(() => {})
 }
-async function refresh() {
+async function refreshOpenRouter() {
   if (props.disabled || !session.value) return
-  if (provider.value === 'gemini') { await gemini.refetch(); return }
-  if (busy.value) return
-  error.value = ''
-  await status.refetch()
-  if (session.value && status.data.value?.configured && !status.isError.value) await catalog.refetch()
+  if (openRouterLoading.value || saving.value) return
+  const generation = getSessionGeneration()
+  const account = session.value.user.id
+  const result = await status.refetch()
+  if (generation !== getSessionGeneration() || session.value?.user.id !== account) return
+  if (result.isSuccess && result.data.configured) await catalog.refetch()
+  if (generation === getSessionGeneration() && session.value?.user.id === account && result.isSuccess) error.value = ''
 }
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-wrap items-center gap-2">
-      <DropdownMenu v-model:open="open">
-        <DropdownMenuTrigger as-child>
-          <InputGroupButton type="button" variant="outline" size="sm" class="max-w-full" :disabled="disabled || selection.isPending.value" aria-label="Choose AI provider and model">
-            <span v-if="provider === 'gemini'" class="truncate">{{ gemini.data.value?.model ?? 'Gemini' }}</span>
-            <Skeleton v-else-if="busy" class="h-4 w-32" /><span v-else class="truncate">{{ selected?.name ?? 'Choose model' }}</span>
-            <ChevronDownIcon aria-hidden="true" />
-          </InputGroupButton>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" class="max-h-80 w-[min(32rem,calc(100vw-2rem))] overflow-y-auto">
-          <DropdownMenuLabel>AI provider and model</DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          <DropdownMenuRadioGroup :model-value="provider === 'gemini' ? 'gemini' : selectedId || 'openrouter'" @update:model-value="choose">
-            <DropdownMenuRadioItem value="gemini">Gemini<span v-if="gemini.data.value?.model" class="ml-1 text-xs text-muted-foreground">{{ gemini.data.value.model }}</span></DropdownMenuRadioItem>
-            <DropdownMenuRadioItem v-if="!selected" value="openrouter">OpenRouter</DropdownMenuRadioItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuLabel>OpenRouter endpoints</DropdownMenuLabel>
-            <DropdownMenuRadioItem v-for="model in catalog.data.value" :key="identity(model)" :value="identity(model)" :disabled="disabled || busy" class="items-start py-2">
-              <span class="min-w-0 space-y-1 whitespace-normal">
-                <span class="block font-medium">{{ model.name }}</span>
-                <span class="block break-all text-xs text-muted-foreground">{{ model.model }} · {{ model.endpoint }}</span>
-                <span class="block text-xs text-muted-foreground">{{ priceLabel(model) }}</span>
-              </span>
-            </DropdownMenuRadioItem>
+  <div class="min-w-0">
+    <InputGroupButton v-if="bothUnconfigured" as-child variant="outline" size="sm">
+      <RouterLink :to="{ name: 'settings' }">Set up AI</RouterLink>
+    </InputGroupButton>
+    <DropdownMenu v-else v-model:open="open">
+      <DropdownMenuTrigger as-child>
+        <InputGroupButton type="button" variant="outline" size="sm" class="max-w-full" :disabled="disabled || saving" :aria-label="`AI model: ${triggerLabel}`">
+          <span class="truncate">{{ triggerLabel }}</span>
+          <ChevronDownIcon aria-hidden="true" />
+        </InputGroupButton>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" class="max-h-[min(20rem,var(--reka-dropdown-menu-content-available-height))] w-[min(32rem,calc(100vw-2rem))] overflow-y-auto">
+        <template v-if="gemini.data.value?.configured !== false || gemini.isError.value || gemini.isFetching.value">
+          <DropdownMenuRadioGroup :model-value="selectedId" @update:model-value="choose">
+            <DropdownMenuLabel>Gemini</DropdownMenuLabel>
+            <DropdownMenuRadioItem v-if="geminiChoice" value="gemini" :text-value="geminiChoice.model" class="break-all">{{ geminiChoice.model }}</DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
-          <p v-if="catalog.isSuccess.value && !catalog.data.value?.length" class="px-2 py-3 text-sm text-muted-foreground">No eligible routes. Check OpenRouter settings, then refresh.</p>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <Button v-if="provider === 'gemini' ? gemini.isError.value : error || status.isError.value || catalog.isError.value" type="button" variant="ghost" size="sm" :disabled="disabled || (provider === 'gemini' ? gemini.isFetching.value : busy)" @click="refresh">Retry loading models</Button>
-    <p role="alert" class="basis-full text-sm text-destructive">{{ provider === 'gemini' ? (gemini.isError.value ? 'Gemini status unavailable. Retry loading models.' : '') : error || (status.isError.value ? 'Model status unavailable. Retry loading models.' : catalog.isError.value ? 'Model catalog unavailable. Check setup, then retry loading models.' : '') }}</p>
+          <p v-if="gemini.isFetching.value" role="status" class="px-2 py-1.5 text-sm text-muted-foreground">Checking Gemini…</p>
+          <DropdownMenuItem v-else-if="gemini.isError.value" @select.prevent="gemini.refetch()">Gemini unavailable · Retry</DropdownMenuItem>
+          <DropdownMenuItem v-else-if="!geminiChoice" as-child><RouterLink :to="{ name: 'settings-gemini' }">No model configured · Gemini settings</RouterLink></DropdownMenuItem>
+          <DropdownMenuSeparator />
+        </template>
+        <template v-if="status.data.value?.configured !== false || status.isError.value || openRouterLoading || error">
+          <DropdownMenuRadioGroup :model-value="selectedId" @update:model-value="choose">
+            <DropdownMenuLabel>OpenRouter</DropdownMenuLabel>
+            <template v-if="canChooseOpenRouter">
+              <DropdownMenuRadioItem v-for="row in catalog.data.value" :key="identity(row)" :value="identity(row)" :text-value="row.name" class="items-start py-2">
+                <span class="min-w-0 space-y-1 whitespace-normal">
+                  <span class="block font-medium">{{ row.name }}</span>
+                  <span class="block break-all text-xs text-muted-foreground">{{ row.model }} · {{ row.endpoint }}</span>
+                  <span class="block text-xs text-muted-foreground">{{ priceLabel(row) }}</span>
+                </span>
+              </DropdownMenuRadioItem>
+            </template>
+          </DropdownMenuRadioGroup>
+          <p v-if="openRouterLoading" role="status" class="px-2 py-1.5 text-sm text-muted-foreground">Loading OpenRouter models…</p>
+          <DropdownMenuItem v-else-if="error || status.isError.value || catalog.isError.value" @select.prevent="refreshOpenRouter">OpenRouter unavailable · Retry</DropdownMenuItem>
+          <DropdownMenuItem v-else-if="!catalog.data.value?.length && status.data.value?.configured" as-child><RouterLink :to="{ name: 'settings-openrouter' }">No eligible models · OpenRouter settings</RouterLink></DropdownMenuItem>
+          <DropdownMenuSeparator />
+        </template>
+        <DropdownMenuItem as-child><RouterLink :to="{ name: 'settings' }">Manage AI providers</RouterLink></DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+    <p role="alert" class="text-sm text-destructive">{{ error }}</p>
   </div>
 </template>
