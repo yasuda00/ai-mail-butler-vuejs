@@ -6,6 +6,8 @@ import { getSessionGeneration, queryClient } from '@/lib/query-client'
 import { ChatApiError, deleteChatThread, getChatHistory, getChatThreads, resumeChat, streamChat, type ChatEvent, type ChatMessage, type ChatPending } from '@/lib/chat-api'
 import { providerStatusOptions, type AiModelChoice } from '@/lib/openrouter-api'
 
+export type ChatToolStep = { id: string; name: string; status: 'running' | 'completed' | 'failed'; args?: string }
+
 function savedModel(account: string | undefined): AiModelChoice | null {
   if (!account) return null
   try {
@@ -36,14 +38,14 @@ export function useMailButlerChat() {
   const requiresNewChat = shallowRef(false)
   const pending = shallowRef<ChatPending | null>(null)
   const local = shallowRef<ChatMessage[] | null>(null)
-  const activity = shallowRef<{ id: string; name: string; status: string; args?: string }[]>([])
+  const activity = shallowRef<ChatToolStep[]>([])
   const downloads = shallowRef<{ fileName: string; downloadUrl: string }[]>([])
   const outcome = shallowRef('')
   let revision = 0
   let disposed = false
   type ChatRun = {
     messages: ChatMessage[]
-    activity: { id: string; name: string; status: string; args?: string }[]
+    activity: ChatToolStep[]
     downloads: { fileName: string; downloadUrl: string }[]
     outcome: string
     pending: ChatPending | null

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, h, shallowRef, watch } from 'vue'
-import { ArrowDown, Check, LoaderCircle, TriangleAlert } from '@lucide/vue'
+import { computed, defineAsyncComponent, h, shallowRef } from 'vue'
+import { ArrowDown } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import ContentSkeleton from '@/components/loading/ContentSkeleton.vue'
@@ -8,9 +8,8 @@ import ComponentLoadError from '@/components/loading/ComponentLoadError.vue'
 
 
 import { MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport } from '@/components/ui/message-scroller'
-import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace'
 import ChatComposer from '@/components/chat/ChatComposer.vue'
-
+import ChatToolActivity from '@/components/chat/ChatToolActivity.vue'
 import ChatTranscriptMessage from '@/components/chat/ChatTranscriptMessage.vue'
 import { useChatContext } from '@/composables/chat-context'
 import { RouterLink } from 'vue-router'
@@ -35,28 +34,8 @@ const modelReady = shallowRef(false)
 
 const historyError = computed(() => history.error.value instanceof Error ? history.error.value.message : 'Conversation could not be loaded. Refresh or start a new chat.')
 const fetchingHistory = computed(() => Boolean(threadId.value && !messages.value.length && history.isFetching.value))
-// Same tool ids the backend exposes; display labels only, no behavioral mapping.
-const toolLabels: Record<string, string> = {
-  search_threads: 'Searching Gmail', get_message: 'Reading message', get_thread: 'Reading thread',
-  download_attachment: 'Preparing download', analyze_attachment: 'Analyzing attachment',
-  list_drafts: 'Listing drafts', get_draft: 'Reading draft', list_labels: 'Listing labels', list_filters: 'Listing filters',
-  create_draft: 'Creating draft', update_draft: 'Updating draft', send_message: 'Sending message', reply_to_thread: 'Replying to thread',
-  forward: 'Forwarding message', create_label: 'Creating label', update_label: 'Updating label', update_message_labels: 'Updating labels',
-  label_thread: 'Labeling thread', unlabel_thread: 'Removing labels', trash_message: 'Moving message to Trash', trash_thread: 'Moving thread to Trash',
-  untrash_message: 'Restoring message', untrash_thread: 'Restoring thread', mark_message_spam: 'Marking message as spam', mark_thread_spam: 'Marking thread as spam',
-  unmark_message_spam: 'Restoring message from spam', unmark_thread_spam: 'Restoring thread from spam', create_filter: 'Creating filter',
-}
-const toolLabel = (name: string) => toolLabels[name] ?? name
-// ChatGPT-style trail: steps stay visible in arrival order, including after completion,
-// so a stopped or failed turn still shows its unconfirmed/failed rows.
-const visibleActivity = computed(() => activity.value)
-// Collapse the settled trail into one summary line unless a step failed or its outcome is unconfirmed.
-const trailExpanded = computed(() => busy.value ||
-  visibleActivity.value.some(item => item.status === 'failed' || (item.status === 'running' && !busy.value)))
-const toolSummary = computed(() => Array.from(new Set(visibleActivity.value.map(item => toolLabel(item.name)))).join(' · '))
-// Manual re-expand of a settled trail; reset when the next turn starts streaming.
-const trailOpened = shallowRef(false)
-watch(busy, streaming => { if (streaming) trailOpened.value = false })
+// Activity belongs to the current run, whose assistant message is the last local row.
+const activityMessageId = computed(() => activity.value.length ? messages.value.at(-1)?.id : undefined)
 const settledAnswer = computed(() => status.value === 'completed' || status.value === 'paused'
   ? messages.value.filter(message => message.role === 'assistant').at(-1)?.parts.map(part => part.text).join('') ?? '' : '')
 </script>
@@ -87,27 +66,10 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
                 <p class="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">Ask Mail Butler in your own words.</p>
               </div>
               <MessageScrollerItem v-for="message in messages" :key="message.id" :message-id="message.id" :scroll-anchor="message.role === 'user'">
+                <ChatToolActivity v-if="message.id === activityMessageId" :steps="activity" :streaming="busy" class="mb-2" />
                 <ChatTranscriptMessage :message="message" :streaming="busy && message.role === 'assistant'" />
               </MessageScrollerItem>
               <Button v-if="history.hasNextPage.value && !busy" variant="outline" size="sm" :disabled="history.isFetching.value || deleting" :aria-busy="history.isFetchingNextPage.value" aria-label="Load next messages" @click="chat.loadNextMessages"><Skeleton v-if="history.isFetchingNextPage.value" class="h-4 w-32" /><span v-else>Load next messages</span></Button>
-              <TraceCollapsible v-if="activity.length" :open="trailExpanded || trailOpened" @update:open="trailOpened = $event">
-                <TraceCollapsibleTrigger v-if="!trailExpanded">
-                  <TraceIcon><Check /></TraceIcon>
-                  <TraceTitle class="font-medium">Used tools</TraceTitle>
-                  <TraceDescription class="max-w-full truncate">· {{ toolSummary }}</TraceDescription>
-                </TraceCollapsibleTrigger>
-                <TraceCollapsibleContent>
-                  <Trace>
-                    <TraceLine v-for="item in visibleActivity" :key="item.id" :status="item.status === 'failed' || (item.status === 'running' && !busy) ? 'error' : item.status === 'running' ? 'running' : 'pending'">
-                      <TraceIcon v-if="item.status === 'running' && busy"><LoaderCircle class="animate-spin" /></TraceIcon>
-                      <TraceIcon v-else-if="item.status === 'completed'"><Check /></TraceIcon>
-                      <TraceIcon v-else><TriangleAlert /></TraceIcon>
-                      <TraceTitle>{{ toolLabel(item.name) }}{{ item.status === 'failed' ? ' · Step failed' : item.status === 'running' && !busy ? ' · Outcome not confirmed' : item.status === 'running' && busy ? '…' : '' }}</TraceTitle>
-                      <TraceDescription v-if="item.args" class="ml-1 min-w-0 truncate">{{ item.args }}</TraceDescription>
-                    </TraceLine>
-                  </Trace>
-                </TraceCollapsibleContent>
-              </TraceCollapsible>
               <ChatDecisionCard v-if="pending" :pending="pending" :disabled="busy || deleting || needsAiKey" :processing="busy" @decide="chat.decide" />
               <div v-if="downloads.length" class="space-y-2">
                 <p class="text-xs text-muted-foreground">Private download links. Email analysis follows your email access setting. Links are not restored from history.</p>
