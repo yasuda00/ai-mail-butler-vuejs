@@ -29,7 +29,7 @@ watch([text, () => streaming], ([value, isStreaming]) => {
     renderTimer = setTimeout(() => {
       renderTimer = null
       streamedText.value = text.value
-    }, 100)
+    }, 40)
   }
 })
 onBeforeUnmount(cancelRender)
