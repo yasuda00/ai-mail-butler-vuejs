@@ -256,7 +256,7 @@ export async function selectChatModel(model: string, endpoint: string, signal: A
   await checked('/openrouter/model', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model, endpoint }), signal })
 }
 
-export type ChatRequest = { threadId: string; message: string; provider?: 'gemini'; accountId?: string | null; attachmentIds?: string[] }
+export type ChatRequest = { threadId: string; message: string; provider?: 'gemini'; accountId?: string | null; attachmentIds?: string[]; reviewId?: string }
 export type ChatResumeRequest = { threadId: string; id: string; approve: boolean }
 export type ChatEventHandler = (event: ChatEvent) => void | Promise<void>
 export async function consumeChatStream(response: Response, signal: AbortSignal, onEvent: ChatEventHandler): Promise<void> {
@@ -310,7 +310,8 @@ async function postStream(path: string, input: ChatRequest | ChatResumeRequest, 
 export function streamChat(input: ChatRequest, signal: AbortSignal, onEvent: ChatEventHandler) {
   checkId(input.threadId)
   if (!input.message.trim() || (input.attachmentIds && (new Set(input.attachmentIds).size !== input.attachmentIds.length || !input.attachmentIds.every(isPublicChatId)))) throw new ChatApiError('invalid_input')
-  return postStream('/chat', { threadId: input.threadId, message: input.message, provider: input.provider, ...(input.accountId === undefined ? {} : { accountId: input.accountId }), ...(input.attachmentIds === undefined ? {} : { attachmentIds: input.attachmentIds }) }, signal, onEvent)
+  if (input.reviewId !== undefined) checkId(input.reviewId)
+  return postStream('/chat', { threadId: input.threadId, message: input.message, provider: input.provider, accountId: input.accountId, attachmentIds: input.attachmentIds, reviewId: input.reviewId }, signal, onEvent)
 }
 export function resumeChat(input: ChatResumeRequest, signal: AbortSignal, onEvent: ChatEventHandler) {
   checkId(input.threadId); checkId(input.id)
