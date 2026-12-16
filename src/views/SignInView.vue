@@ -67,11 +67,6 @@ async function signIn() {
               We couldn’t verify your session. <RouterLink :to="{ name: 'dashboard' }" class="underline">Retry</RouterLink>.
             </p>
           </div>
-          <div class="grid justify-items-start gap-1 border-t border-border pt-4">
-            <RouterLink :to="{ name: 'home', hash: '#demo' }" class="inline-flex min-h-8 items-center rounded-sm font-medium underline underline-offset-4 hover:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
-              Try the demo without signing in
-            </RouterLink>
-          </div>
         </CardContent>
       </Card>
   </AuthPageLayout>
