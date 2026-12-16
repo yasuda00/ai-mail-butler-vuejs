@@ -36,14 +36,14 @@ export function useMailButlerChat() {
   const requiresNewChat = shallowRef(false)
   const pending = shallowRef<ChatPending | null>(null)
   const local = shallowRef<ChatMessage[] | null>(null)
-  const activity = shallowRef<{ id: string; name: string; status: string }[]>([])
+  const activity = shallowRef<{ id: string; name: string; status: string; args?: string }[]>([])
   const downloads = shallowRef<{ fileName: string; downloadUrl: string }[]>([])
   const outcome = shallowRef('')
   let revision = 0
   let disposed = false
   type ChatRun = {
     messages: ChatMessage[]
-    activity: { id: string; name: string; status: string }[]
+    activity: { id: string; name: string; status: string; args?: string }[]
     downloads: { fileName: string; downloadUrl: string }[]
     outcome: string
     pending: ChatPending | null
@@ -179,7 +179,12 @@ export function useMailButlerChat() {
             assistant.reasoning = (assistant.reasoning ?? '') + event.text
             return
           } else if (event.type === 'tool') {
-            chatRun.activity = [...chatRun.activity.filter(item => item.id !== event.id), { id: event.id, name: event.name, status: event.status }]
+            const prior = chatRun.activity.find(item => item.id === event.id)
+            // Update in place so the ChatGPT-style trail keeps its arrival order.
+            chatRun.activity = prior ? chatRun.activity.map(item => item.id === event.id ? { ...item, name: event.name, status: event.status, ...(prior.args ? { args: prior.args } : {}) } : item)
+              : [...chatRun.activity, { id: event.id, name: event.name, status: event.status }]
+          } else if (event.type === 'tool-args') {
+            chatRun.activity = chatRun.activity.map(item => item.id === event.id ? { ...item, args: (item.args ?? '') + event.argsTextDelta } : item)
           } else if (event.type === 'paused') {
             chatRun.pending = event; terminal = 'paused'
           } else if (event.type === 'done') {

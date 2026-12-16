@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, h, shallowRef } from 'vue'
-import { ArrowDown, TriangleAlert } from '@lucide/vue'
+import { ArrowDown, Check, LoaderCircle, TriangleAlert } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import ContentSkeleton from '@/components/loading/ContentSkeleton.vue'
@@ -35,7 +35,21 @@ const modelReady = shallowRef(false)
 
 const historyError = computed(() => history.error.value instanceof Error ? history.error.value.message : 'Conversation could not be loaded. Refresh or start a new chat.')
 const fetchingHistory = computed(() => Boolean(threadId.value && !messages.value.length && history.isFetching.value))
-const visibleActivity = computed(() => activity.value.filter(item => item.status !== 'completed'))
+// Same tool ids the backend exposes; display labels only, no behavioral mapping.
+const toolLabels: Record<string, string> = {
+  search_threads: 'Searching Gmail', get_message: 'Reading message', get_thread: 'Reading thread',
+  download_attachment: 'Preparing download', analyze_attachment: 'Analyzing attachment',
+  list_drafts: 'Listing drafts', get_draft: 'Reading draft', list_labels: 'Listing labels', list_filters: 'Listing filters',
+  create_draft: 'Creating draft', update_draft: 'Updating draft', send_message: 'Sending message', reply_to_thread: 'Replying to thread',
+  forward: 'Forwarding message', create_label: 'Creating label', update_label: 'Updating label', update_message_labels: 'Updating labels',
+  label_thread: 'Labeling thread', unlabel_thread: 'Removing labels', trash_message: 'Moving message to Trash', trash_thread: 'Moving thread to Trash',
+  untrash_message: 'Restoring message', untrash_thread: 'Restoring thread', mark_message_spam: 'Marking message as spam', mark_thread_spam: 'Marking thread as spam',
+  unmark_message_spam: 'Restoring message from spam', unmark_thread_spam: 'Restoring thread from spam', create_filter: 'Creating filter',
+}
+const toolLabel = (name: string) => toolLabels[name] ?? name
+// ChatGPT-style trail: every step stays visible in arrival order, including after completion,
+// so a stopped or failed turn still shows its unconfirmed/failed rows.
+const visibleActivity = computed(() => activity.value)
 const settledAnswer = computed(() => status.value === 'completed' || status.value === 'paused'
   ? messages.value.filter(message => message.role === 'assistant').at(-1)?.parts.map(part => part.text).join('') ?? '' : '')
 </script>
@@ -70,9 +84,12 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
               </MessageScrollerItem>
               <Button v-if="history.hasNextPage.value && !busy" variant="outline" size="sm" :disabled="history.isFetching.value || deleting" :aria-busy="history.isFetchingNextPage.value" aria-label="Load next messages" @click="chat.loadNextMessages"><Skeleton v-if="history.isFetchingNextPage.value" class="h-4 w-32" /><span v-else>Load next messages</span></Button>
               <Trace v-if="visibleActivity.length">
-                <TraceLine v-for="item in visibleActivity" :key="item.id" :status="item.status === 'running' && busy ? 'running' : 'error'">
-                  <TraceIcon v-if="item.status !== 'running' || !busy"><TriangleAlert /></TraceIcon>
-                  <TraceTitle>{{ item.name }} · {{ item.status === 'running' ? (busy ? 'Running' : 'Outcome not confirmed') : 'Step failed' }}</TraceTitle>
+                <TraceLine v-for="item in visibleActivity" :key="item.id" :status="item.status === 'failed' || (item.status === 'running' && !busy) ? 'error' : item.status === 'running' ? 'running' : 'pending'">
+                  <TraceIcon v-if="item.status === 'running' && busy"><LoaderCircle class="animate-spin" /></TraceIcon>
+                  <TraceIcon v-else-if="item.status === 'completed'"><Check /></TraceIcon>
+                  <TraceIcon v-else><TriangleAlert /></TraceIcon>
+                  <TraceTitle>{{ toolLabel(item.name) }}{{ item.status === 'failed' ? ' · Step failed' : item.status === 'running' && !busy ? ' · Outcome not confirmed' : item.status === 'running' && busy ? '…' : '' }}</TraceTitle>
+                  <TraceDescription v-if="item.args" class="ml-1 min-w-0 truncate">{{ item.args }}</TraceDescription>
                 </TraceLine>
               </Trace>
               <ChatDecisionCard v-if="pending" :pending="pending" :disabled="busy || deleting || needsAiKey" :processing="busy" @decide="chat.decide" />

@@ -155,6 +155,7 @@ export function parseChatPending(value: unknown): ChatPending {
   }) } }
 }
 export type ChatEvent = ChatPending | { type: 'text' | 'reasoning'; text: string } | { type: 'tool'; id: string; name: string; status: 'running' | 'completed' | 'failed' } |
+  { type: 'tool-args'; id: string; argsTextDelta: string } |
   { type: 'attachment'; fileName: string; downloadUrl: string } | { type: 'decision_accepted'; id: string; writeDispatched: boolean } |
   { type: 'done'; truncated: boolean } | { type: 'error'; message: string; code?: ChatErrorCode }
 export function parseChatEvent(value: unknown): ChatEvent {
@@ -165,6 +166,7 @@ export function parseChatEvent(value: unknown): ChatEvent {
     case 'tool':
       if (!['running', 'completed', 'failed'].includes(string(v.status))) return invalid()
       return { type: v.type, id: string(v.id), name: string(v.name), status: v.status as 'running' | 'completed' | 'failed' }
+    case 'tool-args': return { type: v.type, id: string(v.id), argsTextDelta: string(v.argsTextDelta) }
     case 'attachment': {
       const downloadUrl = string(v.downloadUrl)
       let url: URL
