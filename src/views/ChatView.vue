@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, h, shallowRef } from 'vue'
+import { computed, defineAsyncComponent, h, shallowRef, watch } from 'vue'
 import { ArrowDown, Check, LoaderCircle, TriangleAlert } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -8,7 +8,7 @@ import ComponentLoadError from '@/components/loading/ComponentLoadError.vue'
 
 
 import { MessageScroller, MessageScrollerButton, MessageScrollerContent, MessageScrollerItem, MessageScrollerProvider, MessageScrollerViewport } from '@/components/ui/message-scroller'
-import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace'
+import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceIcon, TraceLine, TraceTitle } from '@/components/ui/trace'
 import ChatComposer from '@/components/chat/ChatComposer.vue'
 
 import ChatTranscriptMessage from '@/components/chat/ChatTranscriptMessage.vue'
@@ -47,9 +47,16 @@ const toolLabels: Record<string, string> = {
   unmark_message_spam: 'Restoring message from spam', unmark_thread_spam: 'Restoring thread from spam', create_filter: 'Creating filter',
 }
 const toolLabel = (name: string) => toolLabels[name] ?? name
-// ChatGPT-style trail: every step stays visible in arrival order, including after completion,
+// ChatGPT-style trail: steps stay visible in arrival order, including after completion,
 // so a stopped or failed turn still shows its unconfirmed/failed rows.
 const visibleActivity = computed(() => activity.value)
+// Collapse the settled trail into one summary line unless a step failed or its outcome is unconfirmed.
+const trailExpanded = computed(() => busy.value ||
+  visibleActivity.value.some(item => item.status === 'failed' || (item.status === 'running' && !busy.value)))
+const toolSummary = computed(() => Array.from(new Set(visibleActivity.value.map(item => toolLabel(item.name)))).join(' · '))
+// Manual re-expand of a settled trail; reset when the next turn starts streaming.
+const trailOpened = shallowRef(false)
+watch(busy, streaming => { if (streaming) trailOpened.value = false })
 const settledAnswer = computed(() => status.value === 'completed' || status.value === 'paused'
   ? messages.value.filter(message => message.role === 'assistant').at(-1)?.parts.map(part => part.text).join('') ?? '' : '')
 </script>
@@ -83,15 +90,24 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
                 <ChatTranscriptMessage :message="message" :streaming="busy && message.role === 'assistant'" />
               </MessageScrollerItem>
               <Button v-if="history.hasNextPage.value && !busy" variant="outline" size="sm" :disabled="history.isFetching.value || deleting" :aria-busy="history.isFetchingNextPage.value" aria-label="Load next messages" @click="chat.loadNextMessages"><Skeleton v-if="history.isFetchingNextPage.value" class="h-4 w-32" /><span v-else>Load next messages</span></Button>
-              <Trace v-if="visibleActivity.length">
-                <TraceLine v-for="item in visibleActivity" :key="item.id" :status="item.status === 'failed' || (item.status === 'running' && !busy) ? 'error' : item.status === 'running' ? 'running' : 'pending'">
-                  <TraceIcon v-if="item.status === 'running' && busy"><LoaderCircle class="animate-spin" /></TraceIcon>
-                  <TraceIcon v-else-if="item.status === 'completed'"><Check /></TraceIcon>
-                  <TraceIcon v-else><TriangleAlert /></TraceIcon>
-                  <TraceTitle>{{ toolLabel(item.name) }}{{ item.status === 'failed' ? ' · Step failed' : item.status === 'running' && !busy ? ' · Outcome not confirmed' : item.status === 'running' && busy ? '…' : '' }}</TraceTitle>
-                  <TraceDescription v-if="item.args" class="ml-1 min-w-0 truncate">{{ item.args }}</TraceDescription>
-                </TraceLine>
-              </Trace>
+              <TraceCollapsible v-if="activity.length" :open="trailExpanded || trailOpened" @update:open="trailOpened = $event">
+                <TraceCollapsibleTrigger v-if="!trailExpanded">
+                  <TraceIcon><Check /></TraceIcon>
+                  <TraceTitle class="font-medium">Used tools</TraceTitle>
+                  <TraceDescription class="max-w-full truncate">· {{ toolSummary }}</TraceDescription>
+                </TraceCollapsibleTrigger>
+                <TraceCollapsibleContent>
+                  <Trace>
+                    <TraceLine v-for="item in visibleActivity" :key="item.id" :status="item.status === 'failed' || (item.status === 'running' && !busy) ? 'error' : item.status === 'running' ? 'running' : 'pending'">
+                      <TraceIcon v-if="item.status === 'running' && busy"><LoaderCircle class="animate-spin" /></TraceIcon>
+                      <TraceIcon v-else-if="item.status === 'completed'"><Check /></TraceIcon>
+                      <TraceIcon v-else><TriangleAlert /></TraceIcon>
+                      <TraceTitle>{{ toolLabel(item.name) }}{{ item.status === 'failed' ? ' · Step failed' : item.status === 'running' && !busy ? ' · Outcome not confirmed' : item.status === 'running' && busy ? '…' : '' }}</TraceTitle>
+                      <TraceDescription v-if="item.args" class="ml-1 min-w-0 truncate">{{ item.args }}</TraceDescription>
+                    </TraceLine>
+                  </Trace>
+                </TraceCollapsibleContent>
+              </TraceCollapsible>
               <ChatDecisionCard v-if="pending" :pending="pending" :disabled="busy || deleting || needsAiKey" :processing="busy" @decide="chat.decide" />
               <div v-if="downloads.length" class="space-y-2">
                 <p class="text-xs text-muted-foreground">Private download links. Email analysis follows your email access setting. Links are not restored from history.</p>
