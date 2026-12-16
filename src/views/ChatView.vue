@@ -36,6 +36,11 @@ const historyError = computed(() => history.error.value instanceof Error ? histo
 const fetchingHistory = computed(() => Boolean(threadId.value && !messages.value.length && history.isFetching.value))
 // Activity belongs to the current run, whose assistant message is the last local row.
 const activityMessageId = computed(() => activity.value.length ? messages.value.at(-1)?.id : undefined)
+const waitingMessageId = computed(() => {
+  if (!busy.value || pending.value || activity.value.length) return
+  const reply = messages.value.at(-1)
+  if (reply?.role === 'assistant' && !reply.reasoning && !reply.parts.some(part => part.text.trim())) return reply.id
+})
 const settledAnswer = computed(() => status.value === 'completed' || status.value === 'paused'
   ? messages.value.filter(message => message.role === 'assistant').at(-1)?.parts.map(part => part.text).join('') ?? '' : '')
 </script>
@@ -45,6 +50,7 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
 
 
     <section aria-label="Mail Butler chat" class="flex min-h-0 min-w-0 flex-1 flex-col">
+      <p class="sr-only" role="status">{{ waitingMessageId ? 'Waiting for reply' : '' }}</p>
       <p class="sr-only" aria-live="polite" aria-atomic="true">{{ settledAnswer }}</p>
 
 
@@ -67,7 +73,10 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
               </div>
               <MessageScrollerItem v-for="message in messages" :key="message.id" :message-id="message.id" :scroll-anchor="message.role === 'user'">
                 <ChatToolActivity v-if="message.id === activityMessageId" :steps="activity" :streaming="busy" class="mb-2" />
-                <ChatTranscriptMessage :message="message" :streaming="busy && message.role === 'assistant'" />
+                <div v-if="message.id === waitingMessageId" aria-hidden="true" class="flex h-7 items-center">
+                  <span class="size-2.5 rounded-full bg-foreground motion-safe:animate-pulse" />
+                </div>
+                <ChatTranscriptMessage v-else :message="message" :streaming="busy && message.role === 'assistant'" />
               </MessageScrollerItem>
               <Button v-if="history.hasNextPage.value && !busy" variant="outline" size="sm" :disabled="history.isFetching.value || deleting" :aria-busy="history.isFetchingNextPage.value" aria-label="Load next messages" @click="chat.loadNextMessages"><Skeleton v-if="history.isFetchingNextPage.value" class="h-4 w-32" /><span v-else>Load next messages</span></Button>
               <ChatDecisionCard v-if="pending" :pending="pending" :disabled="busy || deleting || needsAiKey" :processing="busy" @decide="chat.decide" />
