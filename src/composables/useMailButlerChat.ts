@@ -5,7 +5,6 @@ import { useSession } from '@/stores/session'
 import { getSessionGeneration, queryClient } from '@/lib/query-client'
 import { ChatApiError, deleteChatThread, getChatHistory, getChatThreads, resumeChat, streamChat, type ChatEvent, type ChatMessage, type ChatPending } from '@/lib/chat-api'
 import { providerStatusOptions, type AiModelChoice } from '@/lib/openrouter-api'
-import { chatReview } from '@/lib/chat-review'
 
 export type ChatToolStep = { id: string; name: string; status: 'running' | 'completed' | 'failed'; args?: string }
 
@@ -95,12 +94,7 @@ export function useMailButlerChat() {
   const busy = computed(() => status.value === 'streaming')
   const runEntries = computed(() => Array.from(runs, ([threadId, run]) => ({ threadId, streaming: run.status === 'streaming' })))
   const canDelete = computed(() => Boolean(session.value && threadId.value && !fresh.value && !busy.value && !deleting.value))
-  const sendReview = computed(() => {
-    const card = pending.value
-    return card?.kind === 'write' && ['send_message', 'reply_to_thread', 'forward'].includes(card.name) ? card : null
-  })
-  const blocked = computed(() => !session.value || busy.value || deleting.value || deleteUncertain.value || requiresNewChat.value ||
-    (pending.value ? !sendReview.value : needsAiKey.value) ||
+  const blocked = computed(() => !session.value || needsAiKey.value || busy.value || deleting.value || deleteUncertain.value || requiresNewChat.value || Boolean(pending.value) ||
     (!fresh.value && Boolean(threadId.value) && !local.value && (history.isPending.value || history.isError.value || history.isFetching.value)))
 
   function showRun(run?: ChatRun) {
@@ -197,7 +191,6 @@ export function useMailButlerChat() {
             chatRun.pending = event; terminal = 'paused'
           } else if (event.type === 'done') {
             terminal = 'completed'
-            if (decision) chatRun.pending = null
             if (event.truncated) chatRun.outcome = 'Reply reached the server length limit.'
           } else if (event.type === 'decision_accepted') {
             accepted = true; chatRun.pending = null
@@ -258,24 +251,6 @@ export function useMailButlerChat() {
   }
 
   async function send(attachmentIds: string[]) {
-    const review = sendReview.value
-    if (review) {
-      if (blocked.value) return
-      const message = draft.value.trim()
-      const answer = message.toLowerCase()
-      if (review.expiresAt <= Date.now()) {
-        error.value = 'Review expired. Refresh the conversation, then request a new review.'
-        return
-      }
-      if (attachmentIds.length || (answer !== 'agree' && answer !== 'cancel') || (answer === 'agree' && chatReview(review).reason)) {
-        error.value = 'Reply agree to the complete preview or cancel. Do not attach files to this reply.'
-        return
-      }
-      local.value = [...messages.value, { id: crypto.randomUUID(), role: 'user', createdAt: new Date().toISOString(), parts: [{ type: 'text', text: message }] }]
-      draft.value = ''
-      await run((threadId, signal, receive) => streamChat({ threadId, message, reviewId: review.id }, signal, receive), review)
-      return
-    }
     const choice = model.value
     if (blocked.value || !draft.value.trim() || !choice || !confirmedModel(choice)) return
     const modelRoute = choice.provider === 'gemini' ? { provider: 'gemini' as const } : {}
@@ -300,7 +275,7 @@ export function useMailButlerChat() {
   }
   async function decide(approve: boolean) {
     const card = pending.value
-    if (!card || sendReview.value || needsAiKey.value || busy.value || deleting.value || deleteUncertain.value || requiresNewChat.value || card.expiresAt <= Date.now()) return
+    if (!card || needsAiKey.value || busy.value || deleting.value || deleteUncertain.value || requiresNewChat.value || card.expiresAt <= Date.now()) return
     await run((threadId, signal, receive) => resumeChat({ threadId, id: card.id, approve }, signal, receive), card)
   }
   async function refresh() {
@@ -371,5 +346,5 @@ export function useMailButlerChat() {
   async function newChat() {
     await router.push({ name: 'chat-thread', params: { threadId: crypto.randomUUID() }, query: { new: '1' } })
   }
-  return { threadId, draft, status, error, requiresNewChat, needsAiKey, model, chooseModel, pending, sendReview, messages, list, threads, history, activity, downloads, outcome, busy, blocked, canDelete, deleting, deleteError, deleteChat, send, decide, refresh, loadNextMessages, newChat, runEntries, stop: () => runs.get(threadId.value)?.controller?.abort() }
+  return { threadId, draft, status, error, requiresNewChat, needsAiKey, model, chooseModel, pending, messages, list, threads, history, activity, downloads, outcome, busy, blocked, canDelete, deleting, deleteError, deleteChat, send, decide, refresh, loadNextMessages, newChat, runEntries, stop: () => runs.get(threadId.value)?.controller?.abort() }
 }

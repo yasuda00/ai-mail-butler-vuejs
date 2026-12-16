@@ -7,7 +7,7 @@ import { ShieldCheck } from '@lucide/vue'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemFooter, ItemHeader, ItemMedia, ItemTitle } from '@/components/ui/item'
 import { chatReview, type ReviewPending } from '@/lib/chat-review'
 
-const props = defineProps<{ pending: ReviewPending; disabled: boolean; processing?: boolean; typedReply?: boolean }>()
+const props = defineProps<{ pending: ReviewPending; disabled: boolean; processing?: boolean }>()
 const emit = defineEmits<{ decide: [approve: boolean] }>()
 const now = useNow({ scheduler: update => useIntervalFn(update, 1000) })
 const review = computed(() => chatReview(props.pending))
@@ -44,12 +44,9 @@ function decide(approve: boolean) {
       </section>
       <p role="alert" class="text-sm text-destructive">{{ review.reason }}</p>
       <p class="text-xs text-muted-foreground">Expires: {{ expiryLabel }}</p>
-      <p role="status" class="text-sm text-muted-foreground">{{ expired ? 'Review expired. Refresh the conversation, then request a new review.' : '' }}</p>
+      <p role="status" class="text-sm text-muted-foreground">{{ expired ? 'Review expired. Use Refresh conversation above to clear this card, then request a new review. Both decision buttons are disabled.' : '' }}</p>
     </ItemContent>
-    <ItemFooter v-if="typedReply" class="text-sm text-muted-foreground">
-      <p v-if="!expired">{{ review.reason ? 'Reply cancel to discard this incomplete preview.' : 'Nothing has been sent. Reply agree to send this message, or cancel to discard it.' }}</p>
-    </ItemFooter>
-    <ItemFooter v-else class="justify-end" :aria-busy="processing" :aria-label="processing ? 'Submitting decision' : 'Decision actions'">
+    <ItemFooter class="justify-end" :aria-busy="processing" :aria-label="processing ? 'Submitting decision' : 'Decision actions'">
       <ItemActions class="flex-wrap">
       <Button type="button" variant="outline" :disabled="disabled || expired" aria-label="Decline" @click="decide(false)"><Skeleton v-if="processing" class="h-4 w-12" /><span v-else>Decline</span></Button>
       <Button type="button" :disabled="approveDisabled" :aria-label="pending.kind === 'write' ? 'Approve exact action' : 'Allow this access'" @click="decide(true)">
