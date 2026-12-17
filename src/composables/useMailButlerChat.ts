@@ -275,8 +275,23 @@ export function useMailButlerChat() {
   }
   async function decide(approve: boolean) {
     const card = pending.value
-    if (!card || needsAiKey.value || busy.value || deleting.value || deleteUncertain.value || requiresNewChat.value || card.expiresAt <= Date.now()) return
+    if (!card || !canDecide.value || card.expiresAt <= Date.now()) return
     await run((threadId, signal, receive) => resumeChat({ threadId, id: card.id, approve }, signal, receive), card)
+  }
+  const canDecide = computed(() => Boolean(session.value && pending.value && !needsAiKey.value && !busy.value &&
+    !deleting.value && !deleteUncertain.value && !requiresNewChat.value && !history.isFetching.value && !history.isError.value))
+
+  async function reconcileCompletedRun() {
+    const target = threadId.value
+    const run = runs.get(target)
+    // Pending reviews and download links belong to the live run, not the history API.
+    if (!isChatRoute.value || deleting.value || deleteUncertain.value || run?.status !== 'completed' || run.downloads.length) return
+    const token = revision
+    const result = await history.refetch({ cancelRefetch: false })
+    if (disposed || token !== revision || !result.isSuccess ||
+        (result.data.pages[0]?.total ?? 0) <= run.messages.length) return
+    runs.delete(target)
+    showRun()
   }
   async function refresh() {
     if (busy.value || deleting.value) return
@@ -346,5 +361,5 @@ export function useMailButlerChat() {
   async function newChat() {
     await router.push({ name: 'chat-thread', params: { threadId: crypto.randomUUID() }, query: { new: '1' } })
   }
-  return { threadId, draft, status, error, requiresNewChat, needsAiKey, model, chooseModel, pending, messages, list, threads, history, activity, downloads, outcome, busy, blocked, canDelete, deleting, deleteError, deleteChat, send, decide, refresh, loadNextMessages, newChat, runEntries, stop: () => runs.get(threadId.value)?.controller?.abort() }
+  return { threadId, draft, status, error, requiresNewChat, needsAiKey, model, chooseModel, pending, messages, list, threads, history, activity, downloads, outcome, busy, blocked, canDelete, canDecide, deleting, deleteError, deleteChat, send, decide, refresh, reconcileCompletedRun, loadNextMessages, newChat, runEntries, stop: () => runs.get(threadId.value)?.controller?.abort() }
 }

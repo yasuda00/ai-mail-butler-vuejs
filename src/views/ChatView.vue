@@ -58,8 +58,8 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
         <MessageScroller class="min-h-72 flex-1">
           <MessageScrollerViewport class="max-h-[60dvh] lg:max-h-[calc(100dvh-19rem)]">
             <MessageScrollerContent :aria-busy="busy || fetchingHistory" class="mx-auto w-full max-w-3xl gap-6 p-4 sm:p-6">
-              <div v-if="history.isFetching.value && !history.isFetchingNextPage.value" role="status" aria-busy="true" aria-label="Loading conversation" class="space-y-6">
-                <div v-for="row in fetchingHistory ? 3 : 1" :key="row" class="space-y-3 py-2">
+              <div v-if="fetchingHistory && !history.isFetchingNextPage.value" role="status" aria-busy="true" aria-label="Loading conversation" class="space-y-6">
+                <div v-for="row in 3" :key="row" class="space-y-3 py-2">
                   <Skeleton class="h-4 w-3/4" /><Skeleton class="h-4 w-full" /><Skeleton class="h-4 w-1/2" />
                 </div>
               </div>
@@ -79,7 +79,7 @@ const settledAnswer = computed(() => status.value === 'completed' || status.valu
                 <ChatTranscriptMessage v-else :message="message" :streaming="busy && message.role === 'assistant'" />
               </MessageScrollerItem>
               <Button v-if="history.hasNextPage.value && !busy" variant="outline" size="sm" :disabled="history.isFetching.value || deleting" :aria-busy="history.isFetchingNextPage.value" aria-label="Load next messages" @click="chat.loadNextMessages"><Skeleton v-if="history.isFetchingNextPage.value" class="h-4 w-32" /><span v-else>Load next messages</span></Button>
-              <ChatDecisionCard v-if="pending" :pending="pending" :disabled="busy || deleting || needsAiKey" :processing="busy" @decide="chat.decide" />
+              <ChatDecisionCard v-if="pending" :pending="pending" :disabled="!chat.canDecide.value" :processing="busy" @decide="chat.decide" />
               <div v-if="downloads.length" class="space-y-2">
                 <p class="text-xs text-muted-foreground">Private download links. Email analysis follows your email access setting. Links are not restored from history.</p>
                 <a v-for="(file, index) in downloads" :key="index" :href="file.downloadUrl" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" class="flex items-center gap-2 text-sm underline underline-offset-4"><ArrowDown class="size-4" aria-hidden="true" />{{ file.fileName }}</a>

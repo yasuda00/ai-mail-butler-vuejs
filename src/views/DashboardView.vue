@@ -8,13 +8,14 @@ import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { useSession, useSessionStore } from '@/stores/session'
+import { getSessionGeneration, queryClient } from '@/lib/query-client'
 import { provideChatContext } from '@/composables/chat-context'
 import RouteContent from '@/components/RouteContent.vue'
 import RouteSkeleton from '@/components/loading/RouteSkeleton.vue'
 
 const auth = useSessionStore()
 const session = useSession()
-provideChatContext()
+const chat = provideChatContext()
 const route = useRoute()
 const isSettings = computed(() => route.matched.some(record => record.name === 'settings'))
 const router = useRouter()
@@ -39,8 +40,10 @@ useEventListener('pageshow', async (event) => {
   try {
     // Let the dashboard hide before applying a restored session.
     await nextTick()
-    const session = await auth.verify(true)
-    if (!session && router.currentRoute.value === route) await router.replace({ name: 'sign-in' })
+    const previousAccount = session.value?.user.id
+    const verified = await auth.verify(true)
+    if (!verified && router.currentRoute.value === route) await router.replace({ name: 'sign-in' })
+    else if (verified && verified.user.id === previousAccount) refreshAccountData(verified.user.id)
   } catch {
     if (router.currentRoute.value === route) {
       await router.replace({ name: 'sign-in', query: { session: 'unavailable' } })
@@ -49,6 +52,28 @@ useEventListener('pageshow', async (event) => {
     restoring.value = false
   }
 })
+
+function refreshAccountData(account: string) {
+  // Refresh observed data and mark unmounted views stale. Skip the model catalog.
+  void queryClient.invalidateQueries({
+    predicate: ({ queryKey: [feature, resource, owner] }) => owner === account &&
+      (feature === 'chat' || (resource === 'status' && (feature === 'gmail' || feature === 'openrouter' || feature === 'gemini'))),
+  }, { cancelRefetch: false })
+  void chat.reconcileCompletedRun()
+}
+
+async function refreshOnReturn() {
+  const account = session.value?.user.id
+  if (!account || document.hidden || !navigator.onLine || restoring.value || signingOut.value) return
+  const generation = getSessionGeneration()
+  const verified = await auth.verify(true, { background: true }).catch(() => undefined)
+  if (verified?.user.id !== account || generation !== getSessionGeneration() || document.hidden ||
+      restoring.value || signingOut.value || !router.currentRoute.value.matched.some(record => record.name === 'dashboard')) return
+  refreshAccountData(account)
+}
+
+useEventListener(document, 'visibilitychange', refreshOnReturn)
+useEventListener('online', refreshOnReturn)
 
 async function signOut() {
   if (signingOut.value) return

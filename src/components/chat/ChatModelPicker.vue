@@ -105,7 +105,12 @@ onScopeDispose(() => emit('ready', false))
 
 const bothUnconfigured = computed(() => status.isSuccess.value && gemini.isSuccess.value && status.data.value?.configured === false && gemini.data.value?.configured === false)
 const autoChoice = computed(() => {
-  if (!session.value || props.model || props.disabled || saving.value || !status.isSuccess.value || !gemini.isSuccess.value || openRouterLoading.value || gemini.isFetching.value) return null
+  if (!session.value || props.disabled || saving.value) return null
+  if (props.model) {
+    const choice = props.model.provider === 'gemini' ? geminiChoice.value : openRouterChoice.value
+    return choice && !selected.value ? choice : null
+  }
+  if (!status.isSuccess.value || !gemini.isSuccess.value || openRouterLoading.value || gemini.isFetching.value) return null
   if (geminiChoice.value && (!status.data.value?.configured || (catalog.isSuccess.value && !catalog.data.value?.length))) return geminiChoice.value
   if (openRouterChoice.value && !geminiChoice.value) return openRouterChoice.value
   return null

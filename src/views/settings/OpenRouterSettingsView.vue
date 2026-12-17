@@ -26,7 +26,7 @@ function saveKey() {
       <p class="mt-1 text-sm text-muted-foreground">Use your own {{ label }} API key.</p>
     </div>
     <form class="min-w-0 space-y-4 lg:col-span-2" :aria-busy="busy" :aria-label="`${label} key settings`" @submit.prevent="saveKey">
-      <div v-if="busy" role="status" aria-busy="true" :aria-label="`Updating ${label} key status`" class="py-1"><Skeleton class="h-4 w-40" /></div>
+      <div v-if="busy && !status" role="status" aria-busy="true" :aria-label="`Updating ${label} key status`" class="py-1"><Skeleton class="h-4 w-40" /></div>
       <p v-else role="status" class="text-sm font-medium">{{ statusLabel }}</p>
       <p v-if="gemini && status?.configured" class="text-sm text-muted-foreground">{{ status.model }}</p>
       <p role="alert" class="text-sm text-destructive">{{ error }}</p>

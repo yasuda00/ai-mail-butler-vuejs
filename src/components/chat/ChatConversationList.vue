@@ -39,7 +39,7 @@ async function newChat() {
       </div>
       <div class="mt-5">
         <h2 class="mb-2 px-2 text-xs font-medium text-muted-foreground">Recents</h2>
-        <div v-if="threads.isFetching.value && !threads.isFetchingNextPage.value" role="status" aria-busy="true" aria-label="Loading conversations" class="space-y-4 px-2 py-3"><Skeleton v-for="row in rows.length ? 1 : 4" :key="row" class="h-4 w-full" /></div>
+        <div v-if="threads.isLoading.value" role="status" aria-busy="true" aria-label="Loading conversations" class="space-y-4 px-2 py-3"><Skeleton v-for="row in 4" :key="row" class="h-4 w-full" /></div>
         <p v-if="threads.isError.value" role="alert" class="py-3 text-sm text-destructive">Could not load conversations.</p>
         <ul class="space-y-1">
           <li v-for="(thread, index) in rows" :key="thread.canResume && thread.threadId ? thread.threadId : `legacy-${index}`" class="flex items-center rounded-md" :class="thread.threadId === threadId ? 'bg-accent' : ''">

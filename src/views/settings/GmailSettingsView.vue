@@ -42,9 +42,9 @@ function connectGmail() {
       <p class="mt-1 text-sm text-muted-foreground">Link and manage your Gmail accounts with Composio.</p>
     </div>
     <div class="min-w-0 space-y-3 lg:col-span-2">
-      <div v-if="busy" role="status" aria-busy="true" aria-label="Updating Gmail connection" class="space-y-3 py-1">
+      <div v-if="busy && !status" role="status" aria-busy="true" aria-label="Updating Gmail connection" class="space-y-3 py-1">
         <Skeleton class="h-4 w-48" />
-        <div v-if="!status" class="space-y-3 rounded-md border p-3"><Skeleton class="h-4 w-2/3" /><Skeleton class="h-4 w-1/2" /><Skeleton class="h-8 w-28" /></div>
+        <div class="space-y-3 rounded-md border p-3"><Skeleton class="h-4 w-2/3" /><Skeleton class="h-4 w-1/2" /><Skeleton class="h-8 w-28" /></div>
       </div>
       <p v-else role="status" class="break-words text-sm font-medium">{{ statusLabel }}</p>
       <p v-if="statusError" role="alert" class="text-sm text-destructive">

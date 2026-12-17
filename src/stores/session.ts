@@ -33,18 +33,21 @@ export const useSessionStore = defineStore('session', () => {
 
   const { mutateAsync: revoke } = useMutation({ mutationFn: endSession, networkMode: 'always', retry: false })
   let check: Promise<Session | null> | undefined
+  let strictCheck = false
   let logout: Promise<void> | undefined
 
-  function verify(force = false): Promise<Session | null> {
-    if (logout) return logout.then(() => null, () => verify(force))
+  function verify(force = false, { background = false } = {}): Promise<Session | null> {
+    if (logout) return logout.then(() => null, () => verify(force, { background }))
+    if (!background) strictCheck = true
     if (check) return check
     const cached = queryClient.getQueryCache().find({ queryKey: SESSION_KEY, exact: true })
     const session = queryClient.getQueryData(sessionQuery.queryKey)
     if (!force && cached && !cached.isStaleByTime(SESSION_CACHE.staleTime) && session !== undefined &&
         (!session || Date.parse(session.expiresAt) > Date.now())) {
+      strictCheck = false
       return Promise.resolve(session)
     }
-    return check = readSession().finally(() => { check = undefined })
+    return check = readSession().finally(() => { check = undefined; strictCheck = false })
   }
 
   async function readSession(): Promise<Session | null> {
@@ -59,7 +62,8 @@ export const useSessionStore = defineStore('session', () => {
       return result
     } catch (error) {
       if (generation !== getSessionGeneration()) return null
-      clearSession()
+      // A background failure is not a sign-out. Keep the view, but skip private refreshes.
+      if (strictCheck) clearSession()
       throw error
     }
   }
